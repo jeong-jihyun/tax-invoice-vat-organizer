@@ -51,6 +51,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
   };
   const [ocr, setOcr] = useState<OcrResult | null>(null);
   const [reading, setReading] = useState(false);
+  const [ocrErr, setOcrErr] = useState("");
   const fromAi = useRef(false);
   const partyFor = (k: Kind, r: OcrResult) => (k === "매입" ? r.supplier : r.buyer);
   const changeKind = (k: Kind) => {
@@ -69,7 +70,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
     if (!target) return toast("읽을 사진이나 PDF를 먼저 붙여 주세요.");
     if (!getKey()) return toast("설정에서 Gemini 키를 먼저 넣어 주세요.");
     if (!hasConsent()) { if (!confirm(CONSENT_TEXT)) return; giveConsent(); }
-    setReading(true); setErr("");
+    setReading(true); setErr(""); setOcrErr("");
     try {
       const r = await readReceipt(target.id);
       const mine = data.business.bizNo.replace(/\D/g, "");
@@ -88,7 +89,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
       }
       toast("사진에서 읽었어요. 값이 증빙과 같은지 확인해 주세요.");
     } catch (e) {
-      setErr((e as Error).message);
+      setOcrErr((e as Error).message || "사진을 읽지 못했어요.");
     } finally { setReading(false); }
   };
   const started = useRef(false);
@@ -150,6 +151,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
           {atts.length > 0 && (getKey()
             ? <button type="button" className="btn green" disabled={reading} onClick={readPhoto}><Sparkles size={17} /> {reading ? "사진 읽는 중…" : "사진에서 내용 자동으로 채우기"}</button>
             : <p className="sub" style={{ marginTop: 10 }}>사진 속 날짜·금액을 자동으로 채우려면 <Link href="/settings#ai" className="link-btn" style={{ minHeight: 0 }}>설정에서 Gemini 키</Link>를 넣어 주세요.</p>)}
+          {ocrErr && <p className="err" role="alert">{ocrErr}</p>}
           {ocr && (
             <div className="notice">
               AI가 읽은 값으로 채웠어요. 저장 전에 증빙과 꼭 대조해 주세요.<br />
