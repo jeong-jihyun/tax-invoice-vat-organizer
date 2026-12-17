@@ -58,7 +58,7 @@ async function listModels(key: string): Promise<string[]> {
     .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
     .map((m) => m.name.replace(/^models\//, ""))
     .filter((n) => /flash/.test(n) && !/tts|image|live|audio|embed|thinking/.test(n))
-    .sort((a, b) => Number(/lite|preview|exp/.test(a)) - Number(/lite|preview|exp/.test(b)) || ver(b) - ver(a));
+    .sort((a, b) => Number(/preview|exp/.test(a)) - Number(/preview|exp/.test(b)) || Number(!/lite/.test(a)) - Number(!/lite/.test(b)) || ver(b) - ver(a));
 }
 
 async function apiError(r: Response) {
@@ -66,6 +66,7 @@ async function apiError(r: Response) {
   try { msg = ((await r.json()) as { error?: { message?: string } }).error?.message ?? ""; } catch { /* 무시 */ }
   if (r.status === 400 && /API key/i.test(msg)) return new Error("Gemini 키가 올바르지 않아요. 설정에서 키를 다시 확인해 주세요.");
   if (r.status === 403) return new Error("이 키로는 Gemini를 쓸 수 없어요. 설정에서 키를 다시 확인해 주세요.");
+  if (r.status === 504) return new Error("AI가 너무 오래 걸려 끊겼어요. 다시 한 번 눌러 주세요.");
   if (r.status === 429) return new Error(`무료 사용 한도에 걸렸어요. 1분쯤 뒤에 다시 시도해 주세요. (${msg.slice(0, 120)})`);
   return new Error(`사진을 읽지 못했어요. (오류 ${r.status}) ${msg.slice(0, 160)}`);
 }
@@ -93,17 +94,25 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
   const mime = blob.type || "image/jpeg";
   if (!/^image\/|pdf/.test(mime)) throw new Error("사진(JPG·PNG)이나 PDF만 읽을 수 있어요.");
   const data = await toB64(blob);
-  const make = (json: boolean) => JSON.stringify({
+  // 글자 읽기에는 깊은 생각이 필요 없어 생각 단계를 최소로 (모델마다 지원 설정이 달라 차례로 시도)
+  const CONFIGS: Record<string, unknown>[] = [
+    { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "minimal" } },
+    { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" } },
+    { responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
+    { responseMimeType: "application/json" },
+    {},
+  ];
+  const make = (ci: number) => JSON.stringify({
     contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data } }, { text: PROMPT }] }],
-    ...(json ? { generationConfig: { responseMimeType: "application/json" } } : {}),
+    ...(Object.keys(CONFIGS[ci]).length ? { generationConfig: CONFIGS[ci] } : {}),
   });
   if (data.length > 4_000_000) throw new Error("파일이 너무 커요. 3MB 이하 사진이나 PDF로 다시 시도해 주세요.");
-  const call = (model: string, json: boolean) => gfetch(`models/${model}:generateContent`, key, make(json));
+  const call = (model: string, ci: number) => gfetch(`models/${model}:generateContent`, key, make(ci));
 
   // 저장된 모델 → 기본 별칭 → 목록의 다른 flash 모델 순서로 시도
   let cached = ""; try { cached = localStorage.getItem(MODEL_CACHE) || ""; } catch { /* 무시 */ }
   const tried = new Set<string>();
-  let queue = [cached, "gemini-flash-latest", "gemini-2.5-flash"].filter(Boolean);
+  let queue = [cached, "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest"].filter(Boolean);
   let listed = false;
   let lastErr: Error | null = null;
   let text = "";
@@ -111,8 +120,13 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
     const model = queue.shift()!;
     if (tried.has(model)) continue;
     tried.add(model);
-    let r = await call(model, true);
-    if (r.status === 400) { const c = r.clone(); const m = await c.text(); if (!/API key/i.test(m)) r = await call(model, false); } // JSON 모드 미지원 모델
+    let ci = 0;
+    let r = await call(model, ci);
+    while (r.status === 400 && ci < CONFIGS.length - 1) { // 이 모델이 지원하지 않는 설정이면 하나씩 빼고 다시
+      const m = await r.clone().text();
+      if (/API key/i.test(m)) break;
+      r = await call(model, ++ci);
+    }
     if (r.ok) {
       const j = (await r.json()) as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[]; promptFeedback?: { blockReason?: string } };
       text = j.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
@@ -123,7 +137,7 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
     lastErr = await apiError(r);
     if (r.status === 400 && /키가 올바르지/.test(lastErr.message)) throw lastErr;
     if (!listed) { listed = true; try { queue = [...queue, ...(await listModels(key))]; } catch { /* 목록 실패는 무시 */ } }
-    if (tried.size >= 5) break;
+    if (tried.size >= 4) break;
   }
   if (!text) throw lastErr ?? new Error("사진을 읽지 못했어요.");
   let o: Record<string, unknown>;

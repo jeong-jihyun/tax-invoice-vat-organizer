@@ -3,7 +3,7 @@
  * 키는 사용자가 매 요청 헤더로 보내며 서버에 저장·기록하지 않는다. 허용된 주소(모델 목록·generateContent)만 중계.
  */
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const ALLOWED = /^(models(\?pageSize=\d+)?|models\/[\w.-]+:generateContent)$/;
