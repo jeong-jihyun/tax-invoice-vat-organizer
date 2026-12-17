@@ -66,6 +66,7 @@ async function apiError(r: Response) {
   try { msg = ((await r.json()) as { error?: { message?: string } }).error?.message ?? ""; } catch { /* 무시 */ }
   if (r.status === 400 && /API key/i.test(msg)) return new Error("Gemini 키가 올바르지 않아요. 설정에서 키를 다시 확인해 주세요.");
   if (r.status === 403) return new Error("이 키로는 Gemini를 쓸 수 없어요. 설정에서 키를 다시 확인해 주세요.");
+  if (r.status === 503 || r.status === 500) return new Error("지금 Google AI에 사용자가 몰려 있어요. 여러 모델로 다시 시도했지만 실패했어요. 1~2분 뒤 다시 눌러 주세요.");
   if (r.status === 504) return new Error("AI가 너무 오래 걸려 끊겼어요. 다시 한 번 눌러 주세요.");
   if (r.status === 429) return new Error(`무료 사용 한도에 걸렸어요. 1분쯤 뒤에 다시 시도해 주세요. (${msg.slice(0, 120)})`);
   return new Error(`사진을 읽지 못했어요. (오류 ${r.status}) ${msg.slice(0, 160)}`);
@@ -86,7 +87,7 @@ const num = (v: unknown) => {
 const biz = (v: unknown) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length === 10 ? d : null; };
 const DOCS: DocType[] = ["전자세금계산서", "종이세금계산서", "카드", "현금영수증", "기타"];
 
-export async function readReceipt(attId: string): Promise<OcrResult> {
+export async function readReceipt(attId: string, onStatus?: (msg: string) => void): Promise<OcrResult> {
   const key = getKey();
   if (!key) throw new Error("설정에서 Gemini 키를 먼저 넣어 주세요.");
   const blob = await getFile(attId);
@@ -122,6 +123,12 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
     tried.add(model);
     let ci = 0;
     let r = await call(model, ci);
+    // 혼잡(503)·일시 오류(500)·잠깐 한도(429)는 잠시 기다렸다 같은 모델로 두 번까지 다시
+    for (let i = 0; i < 2 && [429, 500, 503].includes(r.status); i++) {
+      onStatus?.(`Google AI가 바빠서 다시 시도하는 중… (${i + 1}/2)`);
+      await new Promise((res) => setTimeout(res, 2500 * (i + 1)));
+      r = await call(model, ci);
+    }
     while (r.status === 400 && ci < CONFIGS.length - 1) { // 이 모델이 지원하지 않는 설정이면 하나씩 빼고 다시
       const m = await r.clone().text();
       if (/API key/i.test(m)) break;
@@ -136,8 +143,9 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
     }
     lastErr = await apiError(r);
     if (r.status === 400 && /키가 올바르지/.test(lastErr.message)) throw lastErr;
+    onStatus?.("다른 AI 모델로 시도하는 중…");
     if (!listed) { listed = true; try { queue = [...queue, ...(await listModels(key))]; } catch { /* 목록 실패는 무시 */ } }
-    if (tried.size >= 4) break;
+    if (tried.size >= 6) break;
   }
   if (!text) throw lastErr ?? new Error("사진을 읽지 못했어요.");
   let o: Record<string, unknown>;

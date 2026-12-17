@@ -52,6 +52,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
   const [ocr, setOcr] = useState<OcrResult | null>(null);
   const [reading, setReading] = useState(false);
   const [ocrErr, setOcrErr] = useState("");
+  const [ocrMsg, setOcrMsg] = useState("");
   const fromAi = useRef(false);
   const partyFor = (k: Kind, r: OcrResult) => (k === "매입" ? r.supplier : r.buyer);
   const changeKind = (k: Kind) => {
@@ -72,7 +73,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
     if (!hasConsent()) { if (!confirm(CONSENT_TEXT)) return; giveConsent(); }
     setReading(true); setErr(""); setOcrErr("");
     try {
-      const r = await readReceipt(target.id);
+      const r = await readReceipt(target.id, setOcrMsg);
       const mine = data.business.bizNo.replace(/\D/g, "");
       const k: Kind = mine && r.supplier.bizNo === mine ? "매출" : mine && r.buyer.bizNo === mine ? "매입" : kind;
       const p = partyFor(k, r);
@@ -90,7 +91,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
       toast("사진에서 읽었어요. 값이 증빙과 같은지 확인해 주세요.");
     } catch (e) {
       setOcrErr((e as Error).message || "사진을 읽지 못했어요.");
-    } finally { setReading(false); }
+    } finally { setReading(false); setOcrMsg(""); }
   };
   const started = useRef(false);
   useEffect(() => {
@@ -151,6 +152,7 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
           {atts.length > 0 && (getKey()
             ? <button type="button" className="btn green" disabled={reading} onClick={readPhoto}><Sparkles size={17} /> {reading ? "사진 읽는 중…" : "사진에서 내용 자동으로 채우기"}</button>
             : <p className="sub" style={{ marginTop: 10 }}>사진 속 날짜·금액을 자동으로 채우려면 <Link href="/settings#ai" className="link-btn" style={{ minHeight: 0 }}>설정에서 Gemini 키</Link>를 넣어 주세요.</p>)}
+          {reading && ocrMsg && <p className="sub" style={{ marginTop: 8 }}>{ocrMsg}</p>}
           {ocrErr && <p className="err" role="alert">{ocrErr}</p>}
           {ocr && (
             <div className="notice">
