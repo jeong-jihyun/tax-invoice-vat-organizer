@@ -1,50 +1,71 @@
 "use client";
+import Link from "next/link";
+import { useState } from "react";
+import { CheckCircle2, Circle, FileSpreadsheet, Printer } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { periodLabel, won } from "@/lib/format";
+import { summarize } from "@/lib/summary";
+import { downloadXlsx } from "@/lib/exportXlsx";
+import SummaryTable from "@/components/SummaryTable";
 
-const CHECKS = ["증빙 누락 여부 확인", "중복 거래 확인", "공제·불공제 검토 완료", "카드·현금영수증 매출 합계 확인", "세무 전문가 검토 필요 항목 전달"];
+const MANUAL = ["홈택스 전자세금계산서 건수·금액과 대조", "카드·현금영수증 매출 합계를 카드사·홈택스와 대조", "불공제 후보 사유를 모두 읽어 봄", "세무사(또는 본인 신고)에게 넘길 자료 정리"];
 
 export default function Filing() {
-  const { data, periodTx, update } = useStore();
-  const done = periodTx.filter((t) => t.status === "확정");
-  const sum = (f: (t: (typeof done)[number]) => boolean) => done.filter(f).reduce((a, t) => a + t.vat, 0);
-  const salesVat = sum((t) => t.kind === "매출" && t.category === "과세 매출");
-  const buyVat = sum((t) => t.kind === "매입" && t.category === "공제 후보");
-  const nonDed = sum((t) => t.kind === "매입" && t.category === "불공제 후보");
-  const pending = periodTx.filter((t) => t.status === "검토 필요");
-  const pendingVat = pending.reduce((a, t) => a + t.vat, 0);
+  const { data, periodTx, update, toast } = useStore();
+  const s = summarize(periodTx);
+  const [busy, setBusy] = useState(false);
+  const auto = [
+    { label: "검토 필요 거래 0건", ok: s.counts.pending === 0, href: "/review", now: `${s.counts.pending}건 남음` },
+    { label: "중복 의심 0건", ok: s.counts.dup === 0, href: "/review", now: `${s.counts.dup}건` },
+    { label: "자료 대기(증빙 없음) 0건", ok: s.counts.wait === 0, href: "/review", now: `${s.counts.wait}건` },
+  ];
+  const doneCount = auto.filter((a) => a.ok).length + MANUAL.filter((m) => data.checklist[m]).length;
 
   return (
     <>
+      <p className="eyebrow">{periodLabel(data.period)}</p>
       <h1>신고 준비</h1>
-      <p className="sub">확정한 거래와 검토 대기 거래를 나눠 보여드려요.</p>
-      <div className="grid2">
+      <p className="sub">확정한 거래만 신고서 항목 순서로 모았어요. 실제 신고서·납부세액이 아닌 참고 자료예요.</p>
+      <div className="grid2 wide-left">
         <div>
-          <div className="card">
-            <p className="eyebrow">{periodLabel(data.period)} · 확정 거래 기준</p>
-            <div className="total num" style={{ margin: "8px 0 2px" }}>{won(salesVat - buyVat)}</div>
-            <p className="sub">매출세액 − 공제 후보 매입세액 (단순 차액, 실제 납부세액 아님)</p>
-            <div className="kv"><span>매출세액(과세)</span><b className="num">{won(salesVat)}</b></div>
-            <div className="kv"><span>매입세액(공제 후보)</span><b className="num">{won(buyVat)}</b></div>
-            <div className="kv"><span>매입세액(불공제 후보)</span><b className="num">{won(nonDed)}</b></div>
+          <div className="hero" style={{ marginTop: 18 }}>
+            <p className="eyebrow">확정 거래 기준 단순 차액</p>
+            <div className="amount num">{won(s.diff)}</div>
+            <p className="caption">매출세액 {won(s.salesVat)} − 공제 매입세액 {won(s.buyVat)} · 검토 필요 {s.counts.pending}건은 빠져 있어요</p>
           </div>
-          <div className="card">
-            <p className="eyebrow" style={{ color: "var(--amber)" }}>집계에서 빠진 미확정 거래</p>
-            <div className="kv"><span>검토 필요</span><b className="num">{pending.length}건</b></div>
-            <div className="kv"><span>세액 합계</span><b className="num">{won(pendingVat)}</b></div>
-          </div>
+          <h2>항목별 집계</h2>
+          <SummaryTable s={s} />
         </div>
         <div>
-          <h2>신고 준비 체크리스트</h2>
+          <h2>체크리스트 <span className="sub" style={{ display: "inline" }}>{doneCount}/{auto.length + MANUAL.length}</span></h2>
           <div className="card">
-            {CHECKS.map((c) => (
+            {auto.map((a) => (
+              <Link key={a.label} href={a.href} className="check">
+                {a.ok ? <CheckCircle2 size={20} color="var(--green)" /> : <Circle size={20} color="#b9c6cf" />}
+                <span style={{ flex: 1 }}>{a.label}</span>
+                {!a.ok && <span className="pill">{a.now}</span>}
+              </Link>
+            ))}
+            {MANUAL.map((c) => (
               <label key={c} className="check">
                 <input type="checkbox" checked={!!data.checklist[c]} onChange={(e) => update((d) => ({ ...d, checklist: { ...d.checklist, [c]: e.target.checked } }))} />
                 {c}
               </label>
             ))}
           </div>
-          <div className="notice">이 값은 확정 거래의 단순 차액이며 실제 납부세액이 아닙니다. 최종 세액은 공제·감면·가산세 등을 반영해 별도로 확인해야 합니다. 신고·납부는 홈택스 등 공식 채널에서 직접 진행해 주세요.</div>
+          <h2>세무사에게 전달할 자료</h2>
+          <div className="card">
+            <p className="sub">요약·전체 거래·검토 필요 거래를 담아요. 분류 사유와 메모도 함께 들어가요.</p>
+            <button className="btn green" disabled={busy || !periodTx.length} onClick={async () => {
+              setBusy(true);
+              try { await downloadXlsx(data, periodTx, s); toast("엑셀 파일을 내려받았어요."); }
+              catch { toast("엑셀 파일을 만들지 못했어요. 다시 시도해 주세요."); }
+              finally { setBusy(false); }
+            }}><FileSpreadsheet size={18} /> {busy ? "만드는 중…" : "엑셀로 내려받기"}</button>
+            <Link href="/filing/print" className="btn secondary"><Printer size={18} /> PDF·인쇄용 보기</Link>
+            {s.counts.pending > 0 && <p className="sub" style={{ marginTop: 10, color: "var(--amber)" }}>검토 필요 {s.counts.pending}건이 남아 있어요. 그대로 보내면 집계에서 빠진 채로 전달돼요.</p>}
+          </div>
+          <div className="notice">신고·납부는 홈택스 등 공식 채널에서 직접 진행해 주세요. 신용카드 매출 세액공제, 의제매입세액, 예정고지 세액, 가산세 등은 반영하지 않았어요.</div>
         </div>
       </div>
     </>
