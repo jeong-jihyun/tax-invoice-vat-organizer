@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Plus, ListOrdered, ClipboardCheck, ArrowRight } from "lucide-react";
+import { Plus, ListOrdered, ClipboardCheck, ArrowRight, Mail } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { demoData } from "@/lib/demo";
 import { periodLabel } from "@/lib/format";
@@ -40,6 +40,7 @@ export default function Home() {
             <Link href="/upload"><i><Plus size={20} /></i>자료 추가</Link>
             <Link href="/transactions"><i><ListOrdered size={20} /></i>거래 확인</Link>
             <Link href="/review"><i><ClipboardCheck size={20} /></i>검토 시작</Link>
+            <Link href="/mail"><i><Mail size={20} /></i>메일 쓰기</Link>
           </div>
         </div>
         <div>

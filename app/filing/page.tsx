@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { CheckCircle2, Circle, FileSpreadsheet, Printer } from "lucide-react";
+import { CheckCircle2, Circle, FileSpreadsheet, Mail, Printer } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { periodLabel, won } from "@/lib/format";
 import { summarize } from "@/lib/summary";
@@ -63,6 +63,7 @@ export default function Filing() {
               finally { setBusy(false); }
             }}><FileSpreadsheet size={18} /> {busy ? "만드는 중…" : "엑셀로 내려받기"}</button>
             <Link href="/filing/print" className="btn secondary"><Printer size={18} /> PDF·인쇄용 보기</Link>
+            <Link href="/mail?kind=accountant" className="btn secondary"><Mail size={18} /> 세무사에게 AI 메일 쓰기</Link>
             {s.counts.pending > 0 && <p className="sub" style={{ marginTop: 10, color: "var(--amber)" }}>검토 필요 {s.counts.pending}건이 남아 있어요. 그대로 보내면 집계에서 빠진 채로 전달돼요.</p>}
           </div>
           <div className="notice">신고·납부는 홈택스 등 공식 채널에서 직접 진행해 주세요. 신용카드 매출 세액공제, 의제매입세액, 예정고지 세액, 가산세 등은 반영하지 않았어요.</div>

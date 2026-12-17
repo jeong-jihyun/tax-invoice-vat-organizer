@@ -87,15 +87,11 @@ const num = (v: unknown) => {
 const biz = (v: unknown) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length === 10 ? d : null; };
 const DOCS: DocType[] = ["전자세금계산서", "종이세금계산서", "카드", "현금영수증", "기타"];
 
-export async function readReceipt(attId: string, onStatus?: (msg: string) => void): Promise<OcrResult> {
+/** Gemini 호출 공통: 모델 자동 전환·혼잡 재시도·설정 미지원 대응. JSON 문자열 응답을 돌려줌 */
+async function generate(parts: unknown[], onStatus?: (msg: string) => void): Promise<string> {
   const key = getKey();
   if (!key) throw new Error("설정에서 Gemini 키를 먼저 넣어 주세요.");
-  const blob = await getFile(attId);
-  if (!blob) throw new Error("첨부 파일을 찾을 수 없어요.");
-  const mime = blob.type || "image/jpeg";
-  if (!/^image\/|pdf/.test(mime)) throw new Error("사진(JPG·PNG)이나 PDF만 읽을 수 있어요.");
-  const data = await toB64(blob);
-  // 글자 읽기에는 깊은 생각이 필요 없어 생각 단계를 최소로 (모델마다 지원 설정이 달라 차례로 시도)
+  // 깊은 생각이 필요 없는 일이라 생각 단계를 최소로 (모델마다 지원 설정이 달라 차례로 시도)
   const CONFIGS: Record<string, unknown>[] = [
     { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "minimal" } },
     { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" } },
@@ -104,10 +100,9 @@ export async function readReceipt(attId: string, onStatus?: (msg: string) => voi
     {},
   ];
   const make = (ci: number) => JSON.stringify({
-    contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data } }, { text: PROMPT }] }],
+    contents: [{ role: "user", parts }],
     ...(Object.keys(CONFIGS[ci]).length ? { generationConfig: CONFIGS[ci] } : {}),
   });
-  if (data.length > 4_000_000) throw new Error("파일이 너무 커요. 3MB 이하 사진이나 PDF로 다시 시도해 주세요.");
   const call = (model: string, ci: number) => gfetch(`models/${model}:generateContent`, key, make(ci));
 
   // 저장된 모델 → 기본 별칭 → 목록의 다른 flash 모델 순서로 시도
@@ -116,7 +111,6 @@ export async function readReceipt(attId: string, onStatus?: (msg: string) => voi
   let queue = [cached, "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest"].filter(Boolean);
   let listed = false;
   let lastErr: Error | null = null;
-  let text = "";
   while (queue.length) {
     const model = queue.shift()!;
     if (tried.has(model)) continue;
@@ -136,10 +130,10 @@ export async function readReceipt(attId: string, onStatus?: (msg: string) => voi
     }
     if (r.ok) {
       const j = (await r.json()) as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[]; promptFeedback?: { blockReason?: string } };
-      text = j.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
+      const text = j.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
       if (!text) { lastErr = new Error(`AI가 답을 주지 않았어요. (${j.promptFeedback?.blockReason ?? j.candidates?.[0]?.finishReason ?? "빈 응답"})`); continue; }
       try { localStorage.setItem(MODEL_CACHE, model); } catch { /* 무시 */ }
-      break;
+      return text;
     }
     lastErr = await apiError(r);
     if (r.status === 400 && /키가 올바르지/.test(lastErr.message)) throw lastErr;
@@ -147,11 +141,23 @@ export async function readReceipt(attId: string, onStatus?: (msg: string) => voi
     if (!listed) { listed = true; try { queue = [...queue, ...(await listModels(key))]; } catch { /* 목록 실패는 무시 */ } }
     if (tried.size >= 6) break;
   }
-  if (!text) throw lastErr ?? new Error("사진을 읽지 못했어요.");
+  throw lastErr ?? new Error("AI 응답을 받지 못했어요.");
+}
+
+const parseJson = (text: string) => { const m = text.match(/\{[\s\S]*\}/); return JSON.parse(m ? m[0] : text) as Record<string, unknown>; };
+
+export async function readReceipt(attId: string, onStatus?: (msg: string) => void): Promise<OcrResult> {
+  if (!getKey()) throw new Error("설정에서 Gemini 키를 먼저 넣어 주세요.");
+  const blob = await getFile(attId);
+  if (!blob) throw new Error("첨부 파일을 찾을 수 없어요.");
+  const mime = blob.type || "image/jpeg";
+  if (!/^image\/|pdf/.test(mime)) throw new Error("사진(JPG·PNG)이나 PDF만 읽을 수 있어요.");
+  const data = await toB64(blob);
+  if (data.length > 4_000_000) throw new Error("파일이 너무 커요. 3MB 이하 사진이나 PDF로 다시 시도해 주세요.");
+  const text = await generate([{ inline_data: { mime_type: mime, data } }, { text: PROMPT }], onStatus);
   let o: Record<string, unknown>;
   try {
-    const m = text.match(/\{[\s\S]*\}/);
-    o = JSON.parse(m ? m[0] : text);
+    o = parseJson(text);
   } catch { throw new Error("사진에서 증빙 내용을 찾지 못했어요. 더 선명한 사진으로 다시 시도해 주세요."); }
   const sup = (o.supplier ?? {}) as Record<string, unknown>;
   const buy = (o.buyer ?? {}) as Record<string, unknown>;
@@ -174,4 +180,31 @@ export async function readReceipt(attId: string, onStatus?: (msg: string) => voi
 export async function testKey(key: string) {
   const r = await gfetch("models?pageSize=1", key.trim());
   if (!r.ok) throw await apiError(r);
+}
+
+/* ---------- AI 메일 초안 ---------- */
+export type MailKind = "세무사 자료 전달" | "거래처 증빙 요청" | "자유 작성";
+export interface MailDraft { subject: string; body: string }
+
+export async function draftMail(kind: MailKind, situation: string, context: string, onStatus?: (msg: string) => void): Promise<MailDraft> {
+  const prompt = `당신은 한국 개인사업자의 업무 메일을 대신 써 주는 비서입니다.
+메일 종류: ${kind}
+사용자가 설명한 상황: ${situation || "(설명 없음)"}
+앱에 정리된 자료(사실만 사용, 없는 내용을 지어내지 말 것):
+${context}
+
+규칙:
+- 정중하고 간결한 한국어 업무 메일(존댓말). 본문은 인사 → 용건 → 필요한 정보 → 요청·기한(사용자가 말한 경우만) → 맺음말 순서.
+- 금액·날짜·건수는 위 자료에 있는 값만 쓰고, 모르는 값(받는 사람 이름, 기한 등)은 [대괄호]로 비워 둘 것.
+- 세무 판단을 단정하지 말고 "확인 부탁드립니다"처럼 요청형으로 쓸 것.
+- 첨부가 있다고 자료에 적혀 있으면 본문에 첨부 안내 한 줄을 넣을 것.
+- 서명은 자료의 상호로 끝낼 것.
+아래 JSON 하나로만 답하세요: {"subject": "메일 제목", "body": "메일 본문(줄바꿈은 \\n)"}`;
+  const text = await generate([{ text: prompt }], onStatus);
+  let o: Record<string, unknown>;
+  try { o = parseJson(text); } catch { throw new Error("메일 초안을 만들지 못했어요. 다시 시도해 주세요."); }
+  const subject = String(o.subject ?? "").trim();
+  const body = String(o.body ?? "").replace(/\\n/g, "\n").trim();
+  if (!subject || !body) throw new Error("메일 초안을 만들지 못했어요. 다시 시도해 주세요.");
+  return { subject, body };
 }

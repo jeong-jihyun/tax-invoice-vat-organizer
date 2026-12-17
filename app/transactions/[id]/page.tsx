@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Mail, Pencil, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Category, Status } from "@/lib/types";
 import { dot, total, won } from "@/lib/format";
@@ -59,6 +59,9 @@ export default function Detail() {
             <Link href={`/transactions/${t.id}/edit`} className="btn secondary"><Pencil size={16} /> 내용 수정</Link>
             <button className="btn danger" onClick={() => { if (confirm(`${t.partner} 거래를 삭제할까요? 되돌릴 수 없습니다.`)) { deleteTx(t.id); toast("거래를 삭제했어요."); router.replace("/transactions"); } }}><Trash2 size={16} /> 삭제</button>
           </div>
+          {t.kind === "매입" && (t.docType === "기타" || t.flags?.includes("자료 대기")) && (
+            <Link href={`/mail?kind=vendor&tx=${t.id}`} className="btn secondary"><Mail size={16} /> 거래처에 세금계산서 요청 메일 쓰기</Link>
+          )}
           <div className="card">
             <p className="sub">증빙 사진·PDF {t.attachments?.length ? `${t.attachments.length}개` : "없음"}</p>
             <AttachmentList items={t.attachments ?? []} onRemove={(a) => { if (!confirm(`${a.name}을(를) 뺄까요?`)) return; deleteFile(a.id); updateTx(t.id, { attachments: (t.attachments ?? []).filter((x) => x.id !== a.id) }); }} />

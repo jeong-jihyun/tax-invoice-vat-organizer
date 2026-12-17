@@ -22,7 +22,9 @@ const COLS = [
   { header: "첨부", key: "att", width: 8 },
 ];
 
-export async function downloadXlsx(data: AppData, rows: Transaction[], s: Summary) {
+export const xlsxName = (data: AppData) => `부가세서랍_${data.period.year}년${data.period.half}기_신고준비.xlsx`;
+
+export async function buildXlsx(data: AppData, rows: Transaction[], s: Summary): Promise<Blob> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "부가세서랍";
@@ -76,10 +78,18 @@ export async function downloadXlsx(data: AppData, rows: Transaction[], s: Summar
   sheet("검토 필요", sorted.filter((t) => t.status === "검토 필요"));
 
   const buf = await wb.xlsx.writeBuffer();
-  const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  return new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `부가세서랍_${data.period.year}년${data.period.half}기_신고준비.xlsx`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export async function downloadXlsx(data: AppData, rows: Transaction[], s: Summary) {
+  saveBlob(await buildXlsx(data, rows, s), xlsxName(data));
 }

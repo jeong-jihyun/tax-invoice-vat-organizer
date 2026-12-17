@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { House, ListOrdered, ClipboardCheck, FileText, Settings, Upload, Archive } from "lucide-react";
+import { House, ListOrdered, ClipboardCheck, FileText, Settings, Upload, Archive, Mail } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { periodLabel } from "@/lib/format";
 
@@ -45,6 +45,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         ))}
         <Link href="/upload" className={"side-only " + (isActive("/upload") ? "active" : "")}>
           <Upload size={20} />자료 추가
+        </Link>
+        <Link href="/mail" className={"side-only " + (isActive("/mail") ? "active" : "")}>
+          <Mail size={20} />AI 메일 쓰기
         </Link>
         <p className="side-foot">자료는 이 기기(브라우저)에만 저장됩니다. 세무 자문·신고 대행 서비스가 아닙니다.</p>
       </nav>
