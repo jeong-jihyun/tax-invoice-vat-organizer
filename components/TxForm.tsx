@@ -1,0 +1,137 @@
+"use client";
+import { useState } from "react";
+import type { Category, DocType, Kind, Status, Transaction } from "@/lib/types";
+import { today, won } from "@/lib/format";
+
+export type TxInput = Omit<Transaction, "id" | "createdAt" | "updatedAt">;
+
+const DOCS: DocType[] = ["전자세금계산서", "종이세금계산서", "카드", "현금영수증", "기타"];
+const BUY: Category[] = ["공제 후보", "불공제 후보"];
+const SELL: Category[] = ["과세 매출", "영세율 매출", "면세"];
+
+const toNum = (s: string) => Number(s.replace(/[^\d]/g, "")) || 0;
+const fmt = (n: number) => (n ? n.toLocaleString("ko-KR") : "");
+const zeroVat = (c: Category) => c === "영세율 매출" || c === "면세";
+
+function split(amount: number, mode: "total" | "supply", cat: Category) {
+  if (zeroVat(cat)) return { supply: amount, vat: 0 };
+  if (mode === "supply") return { supply: amount, vat: Math.round(amount * 0.1) };
+  const supply = Math.round(amount / 1.1);
+  return { supply, vat: amount - supply };
+}
+
+export default function TxForm({ initial, submitLabel, onSubmit }: { initial?: Transaction; submitLabel: string; onSubmit: (t: TxInput) => void }) {
+  const [kind, setKind] = useState<Kind>(initial?.kind ?? "매입");
+  const [date, setDate] = useState(initial?.date ?? today());
+  const [docType, setDocType] = useState<DocType>(initial?.docType ?? "카드");
+  const [partner, setPartner] = useState(initial?.partner ?? "");
+  const [bizNo, setBizNo] = useState(initial?.bizNo ?? "");
+  const [item, setItem] = useState(initial?.item ?? "");
+  const [category, setCategory] = useState<Category>(initial?.category ?? "공제 후보");
+  const [mode, setMode] = useState<"total" | "supply">("total");
+  const [amount, setAmount] = useState(initial ? initial.supply + initial.vat : 0);
+  const [supply, setSupply] = useState(initial?.supply ?? 0);
+  const [vat, setVat] = useState(initial?.vat ?? 0);
+  const [status, setStatus] = useState<Status>(initial?.status ?? "검토 필요");
+  const [memo, setMemo] = useState(initial?.memo ?? "");
+  const [err, setErr] = useState("");
+
+  const recalc = (a: number, m = mode, c = category) => {
+    const r = split(a, m, c);
+    setSupply(r.supply);
+    setVat(r.vat);
+  };
+  const changeKind = (k: Kind) => {
+    setKind(k);
+    const c = k === "매입" ? "공제 후보" : "과세 매출";
+    setCategory(c);
+    recalc(amount, mode, c);
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setErr("거래일을 입력해 주세요.");
+    if (!partner.trim()) return setErr("거래처를 입력해 주세요.");
+    if (supply <= 0) return setErr("금액을 입력해 주세요.");
+    if (bizNo && toNum(bizNo).toString().length !== 10) return setErr("사업자등록번호는 숫자 10자리입니다.");
+    setErr("");
+    const nb = toNum(bizNo).toString();
+    onSubmit({
+      kind, date, docType, partner: partner.trim(), item: item.trim() || "-",
+      bizNo: bizNo ? `${nb.slice(0, 3)}-${nb.slice(3, 5)}-${nb.slice(5)}` : undefined,
+      supply, vat, category, status, memo: memo.trim(),
+      reason: initial?.reason ?? "직접 입력한 거래입니다. 증빙과 거래 목적을 확인해 주세요.",
+      flags: status === "확정" ? [] : initial?.flags,
+    });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate>
+      <div className="grid2">
+        <div className="card">
+          <span className="field-label" style={{ marginTop: 0 }}>구분</span>
+          <div className="seg" role="radiogroup" aria-label="구분">
+            {(["매입", "매출"] as Kind[]).map((k) => (
+              <button type="button" key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => changeKind(k)}>
+                {k === "매입" ? "매입 (산 것)" : "매출 (판 것)"}
+              </button>
+            ))}
+          </div>
+          <div className="split">
+            <div>
+              <label className="field-label" htmlFor="date">거래일</label>
+              <input id="date" type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="doc">증빙 유형</label>
+              <select id="doc" className="field" value={docType} onChange={(e) => setDocType(e.target.value as DocType)}>
+                {DOCS.map((d) => <option key={d}>{d}</option>)}
+              </select>
+            </div>
+          </div>
+          <label className="field-label" htmlFor="pt">거래처</label>
+          <input id="pt" className="field" placeholder="예: 가상문구" value={partner} onChange={(e) => setPartner(e.target.value)} />
+          <label className="field-label" htmlFor="bz">거래처 사업자등록번호 <span className="sub" style={{ display: "inline" }}>(선택)</span></label>
+          <input id="bz" className="field num" inputMode="numeric" placeholder="000-00-00000" value={bizNo} onChange={(e) => setBizNo(e.target.value)} />
+          <label className="field-label" htmlFor="it">품목·내용</label>
+          <input id="it" className="field" placeholder="예: 사무용품" value={item} onChange={(e) => setItem(e.target.value)} />
+        </div>
+        <div className="card">
+          <label className="field-label" htmlFor="cat" style={{ marginTop: 0 }}>분류</label>
+          <select id="cat" className="field" value={category} onChange={(e) => { const c = e.target.value as Category; setCategory(c); recalc(amount, mode, c); }}>
+            {(kind === "매입" ? BUY : SELL).map((c) => <option key={c}>{c}</option>)}
+          </select>
+          <span className="field-label">금액 입력 방식</span>
+          <div className="seg" role="radiogroup" aria-label="금액 입력 방식">
+            <button type="button" role="radio" aria-checked={mode === "total"} className={mode === "total" ? "on" : ""} onClick={() => { setMode("total"); recalc(amount, "total"); }}>합계(부가세 포함)</button>
+            <button type="button" role="radio" aria-checked={mode === "supply"} className={mode === "supply" ? "on" : ""} onClick={() => { setMode("supply"); recalc(amount, "supply"); }}>공급가액</button>
+          </div>
+          <label className="field-label" htmlFor="amt">{mode === "total" ? "합계 금액" : "공급가액"}</label>
+          <input id="amt" className="field num" inputMode="numeric" placeholder="0" value={fmt(amount)}
+            onChange={(e) => { const n = toNum(e.target.value); setAmount(n); recalc(n); }} />
+          <div className="split">
+            <div>
+              <label className="field-label" htmlFor="sp">공급가액</label>
+              <input id="sp" className="field num" inputMode="numeric" value={fmt(supply)} onChange={(e) => setSupply(toNum(e.target.value))} />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="vt">세액</label>
+              <input id="vt" className="field num" inputMode="numeric" value={fmt(vat)} disabled={zeroVat(category)} onChange={(e) => setVat(toNum(e.target.value))} />
+            </div>
+          </div>
+          <p className="sub" style={{ marginTop: 8 }}>
+            {zeroVat(category) ? "영세율·면세는 세액이 0원입니다." : "세액은 10%로 자동 계산됩니다. 증빙과 다르면 직접 고쳐 주세요."} 합계 {won(supply + vat)}
+          </p>
+          <label className="field-label" htmlFor="st">검토 상태</label>
+          <select id="st" className="field" value={status} onChange={(e) => setStatus(e.target.value as Status)}>
+            <option>검토 필요</option><option>확정</option>
+          </select>
+          <label className="field-label" htmlFor="mm">메모</label>
+          <textarea id="mm" className="field" placeholder="거래 목적, 확인할 내용 등" value={memo} onChange={(e) => setMemo(e.target.value)} />
+          {err && <p className="err" role="alert">{err}</p>}
+          <button type="submit" className="btn green">{submitLabel}</button>
+        </div>
+      </div>
+    </form>
+  );
+}

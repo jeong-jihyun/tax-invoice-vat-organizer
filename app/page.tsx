@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { Plus, ListOrdered, ClipboardCheck, ArrowRight } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { demoData } from "@/lib/demo";
 import { periodLabel } from "@/lib/format";
 import TxItem from "@/components/TxItem";
 import DemoBar from "@/components/DemoBar";
 
 export default function Home() {
-  const { data, periodTx } = useStore();
+  const { data, periodTx, update, toast } = useStore();
   const pending = periodTx.filter((t) => t.status === "검토 필요");
   const dup = periodTx.filter((t) => t.flags?.includes("중복 의심")).length;
   const wait = periodTx.filter((t) => t.flags?.includes("자료 대기")).length;
@@ -49,6 +50,16 @@ export default function Home() {
           <div className="card flush">
             {pending.length ? pending.slice(0, 4).map((t) => <TxItem key={t.id} t={t} showReason />) : <div className="empty">확인할 거래가 없어요.</div>}
           </div>
+          {data.transactions.length === 0 && (
+            <div className="card">
+              <b style={{ fontSize: 15 }}>서랍이 비어 있어요</b>
+              <p className="sub" style={{ marginTop: 4 }}>거래를 직접 입력하거나, 사용법을 익히려면 가상 예시를 다시 불러오세요.</p>
+              <div className="btn-row">
+                <Link href="/transactions/new" className="btn green">거래 직접 입력</Link>
+                <button className="btn secondary" onClick={() => { update((d) => ({ ...demoData(), business: d.isDemo ? demoData().business : d.business })); toast("가상 예시 10건을 다시 불러왔어요."); }}>예시 다시 불러오기</button>
+              </div>
+            </div>
+          )}
           <div className="notice">자동 분류는 참고용 후보입니다. 공제 여부는 증빙과 거래 목적을 확인한 뒤 직접 결정해 주세요. 이 서비스는 세무 자문·신고 대행이 아닙니다.</div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { FileUp, Paperclip } from "lucide-react";
 import { useStore } from "@/lib/store";
 
@@ -29,7 +30,10 @@ export default function Upload() {
           <select id="type" className="field"><option>전자세금계산서(홈택스)</option><option>카드 사용 내역</option><option>현금영수증</option><option>기타 증빙</option></select>
           <button className="btn green" onClick={() => toast("파일 읽기는 3단계에서 연결됩니다.")}>자료 불러오기</button>
         </div>
-        <div className="notice">1단계에서는 파일 선택만 됩니다. 3단계에서 엑셀·CSV를 읽어 거래로 등록하고, 사진·PDF를 거래에 붙이는 기능이 들어갑니다. 파일은 서버로 보내지 않고 이 기기에만 저장할 예정입니다.</div>
+        <div>
+          <Link href="/transactions/new" className="btn secondary">증빙 보며 직접 입력하기</Link>
+          <div className="notice">지금은 파일 선택만 됩니다. 3단계에서 엑셀·CSV를 읽어 거래로 등록하고, 사진·PDF를 거래에 붙이는 기능이 들어갑니다. 파일은 서버로 보내지 않고 이 기기에만 저장할 예정입니다.</div>
+        </div>
       </div>
     </>
   );

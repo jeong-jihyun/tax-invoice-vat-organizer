@@ -11,3 +11,9 @@ export const inPeriod = (t: Transaction, p: Period) => {
   const [s, e] = periodRange(p);
   return t.date >= s && t.date <= e;
 };
+
+export const periodOf = (date: string) => ({ year: +date.slice(0, 4), half: (+date.slice(5, 7) <= 6 ? 1 : 2) as 1 | 2 });
+export const today = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};

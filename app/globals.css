@@ -176,3 +176,16 @@ textarea.field { padding: 12px 13px; min-height: 90px; resize: vertical; }
   .metric b { font-size: 20px; }
   .quick a { font-size: 12px; }
 }
+
+/* 2단계: 입력 폼 */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #edf2f5; border-radius: var(--r-ctl); padding: 4px; }
+.seg button { border: 0; background: none; border-radius: 9px; min-height: 40px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.seg button.on { background: #fff; color: var(--navy); box-shadow: 0 1px 4px #102a4318; }
+.field:disabled { background: #f4f7fa; color: var(--muted); }
+.err { color: var(--red); font-size: 13px; font-weight: 700; margin: 12px 0 0; }
+.toolbar { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.toolbar .field { min-height: 40px; width: auto; flex: 1; font-size: 13px; }
+.head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.btn-sm { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: var(--r-ctl); background: var(--navy); color: #fff; min-height: 40px; padding: 0 14px; font-weight: 800; font-size: 13px; white-space: nowrap; }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.btn-row .btn { margin-top: var(--gap); }

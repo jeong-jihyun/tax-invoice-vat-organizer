@@ -12,6 +12,8 @@ interface Store {
   periodTx: Transaction[];
   update: (fn: (d: AppData) => AppData) => void;
   updateTx: (id: string, patch: Partial<Transaction>) => void;
+  addTx: (t: Omit<Transaction, "id" | "createdAt" | "updatedAt">) => string;
+  deleteTx: (id: string) => void;
   resetDemo: () => void;
   toast: (msg: string) => void;
   toastMsg: string;
@@ -61,6 +63,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })),
     []
   );
+  const addTx = useCallback((t: Omit<Transaction, "id" | "createdAt" | "updatedAt">) => {
+    const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
+    const now = Date.now();
+    setData((d) => ({ ...d, transactions: [...d.transactions, { ...t, id, createdAt: now, updatedAt: now }] }));
+    return id;
+  }, []);
+  const deleteTx = useCallback((id: string) => setData((d) => ({ ...d, transactions: d.transactions.filter((t) => t.id !== id) })), []);
   const resetDemo = useCallback(() => setData(demoData()), []);
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -74,7 +83,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ ready, data, periodTx, update, updateTx, resetDemo, toast, toastMsg }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ ready, data, periodTx, update, updateTx, addTx, deleteTx, resetDemo, toast, toastMsg }}>{children}</Ctx.Provider>
   );
 }
 
