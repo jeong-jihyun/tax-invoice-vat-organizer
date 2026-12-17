@@ -5,6 +5,8 @@ import { demoData } from "./demo";
 import { inPeriod } from "./format";
 import { markDuplicates, sameTx } from "./dedupe";
 import { deleteFile } from "./files";
+import { applyRules, normPartner, type RuleCtx } from "./rules";
+import type { Category } from "./types";
 
 const KEY = "vatdrawer:v1";
 
@@ -17,6 +19,10 @@ interface Store {
   addTx: (t: NewTx) => string;
   deleteTx: (id: string) => void;
   addMany: (txs: NewTx[]) => { added: number; skipped: number; flagged: number };
+  ruleCtx: RuleCtx;
+  rerunRules: () => number;
+  remember: (partner: string, category: Category) => void;
+  forget: (key: string) => void;
   resetDemo: () => void;
   toast: (msg: string) => void;
   toastMsg: string;
@@ -24,6 +30,8 @@ interface Store {
 
 type NewTx = Omit<Transaction, "id" | "createdAt" | "updatedAt">;
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+
+const ctxOf = (d: AppData): RuleCtx => ({ vehicle: d.vehicle ?? "미선택", memory: d.partnerMemory ?? {} });
 
 const Ctx = createContext<Store | null>(null);
 
@@ -84,13 +92,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     let skipped = 0;
     for (const t of txs) {
       if (cur.some((o) => sameTx(t, o)) || fresh.some((o) => sameTx(t, o))) { skipped++; continue; }
-      fresh.push({ ...t, id: newId(), createdAt: now, updatedAt: now });
+      fresh.push(applyRules({ ...t, id: newId(), createdAt: now, updatedAt: now }, ctxOf(dataRef.current)));
     }
     const merged = markDuplicates([...cur, ...fresh], new Set(fresh.map((f) => f.id)));
     const flagged = merged.filter((t, i) => (t.flags?.includes("중복 의심") ?? false) && !((i < cur.length ? cur[i] : null)?.flags?.includes("중복 의심") ?? false)).length;
     dataRef.current = { ...dataRef.current, transactions: merged };
     setData((d) => ({ ...d, transactions: merged }));
     return { added: fresh.length, skipped, flagged };
+  }, []);
+  const rerunRules = useCallback(() => {
+    const d = dataRef.current;
+    const ctx = ctxOf(d);
+    let changed = 0;
+    const txs = d.transactions.map((t) => {
+      if (!inPeriod(t, d.period)) return t;
+      const n = applyRules(t, ctx);
+      if (n.category !== t.category || n.reason !== t.reason || (n.flags?.join() ?? "") !== (t.flags?.join() ?? "")) changed++;
+      return n;
+    });
+    dataRef.current = { ...d, transactions: txs };
+    setData((x) => ({ ...x, transactions: txs }));
+    return changed;
+  }, []);
+  const remember = useCallback((partner: string, category: Category) => {
+    const k = normPartner(partner);
+    if (!k) return;
+    setData((d) => ({ ...d, partnerMemory: { ...(d.partnerMemory ?? {}), [k]: { partner, category, at: Date.now() } } }));
+  }, []);
+  const forget = useCallback((key: string) => {
+    setData((d) => { const m = { ...(d.partnerMemory ?? {}) }; delete m[key]; return { ...d, partnerMemory: m }; });
   }, []);
   const deleteTx = useCallback((id: string) => {
     dataRef.current.transactions.find((t) => t.id === id)?.attachments?.forEach((a) => deleteFile(a.id));
@@ -109,7 +139,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ ready, data, periodTx, update, updateTx, addTx, addMany, deleteTx, resetDemo, toast, toastMsg }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ ready, data, periodTx, update, updateTx, addTx, addMany, deleteTx, resetDemo, ruleCtx: ctxOf(data), rerunRules, remember, forget, toast, toastMsg }}>{children}</Ctx.Provider>
   );
 }
 

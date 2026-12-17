@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { classify } from "@/lib/rules";
 import { Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useStore } from "@/lib/store";
@@ -27,7 +28,7 @@ function split(amount: number, mode: "total" | "supply", cat: Category) {
 }
 
 export default function TxForm({ initial, initialAttachments, autoRead, submitLabel, onSubmit }: { initial?: Transaction; initialAttachments?: Attachment[]; autoRead?: boolean; submitLabel: string; onSubmit: (t: TxInput) => void }) {
-  const { data, toast } = useStore();
+  const { data, toast, ruleCtx } = useStore();
   const [atts, setAtts] = useState<Attachment[]>(initial?.attachments ?? initialAttachments ?? []);
   const [kind, setKind] = useState<Kind>(initial?.kind ?? "매입");
   const [date, setDate] = useState(initial?.date ?? today());
@@ -93,6 +94,12 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
       setOcrErr((e as Error).message || "사진을 읽지 못했어요.");
     } finally { setReading(false); setOcrMsg(""); }
   };
+  // 매입은 입력 내용으로 분류 후보를 바로 제안 (사용자가 분류를 직접 고르면 그 뒤로는 바꾸지 않음)
+  const catTouched = useRef(!!initial);
+  const suggestion = useMemo(() => classify({ kind, docType, partner, item, memo, vat, bizNo }, ruleCtx), [kind, docType, partner, item, memo, vat, bizNo, ruleCtx]);
+  useEffect(() => {
+    if (kind === "매입" && !catTouched.current && (partner || item)) setCategory(suggestion.category);
+  }, [suggestion, kind, partner, item]);
   const started = useRef(false);
   useEffect(() => {
     if (autoRead && !started.current && atts.length && getKey() && hasConsent()) { started.current = true; readPhoto(); }
@@ -110,8 +117,11 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
       kind, date, docType, partner: partner.trim(), item: item.trim() || "-",
       bizNo: bizNo ? `${nb.slice(0, 3)}-${nb.slice(3, 5)}-${nb.slice(5)}` : undefined,
       supply, vat, category, status, memo: memo.trim(),
-      reason: initial?.reason ?? (fromAi.current ? "사진에서 AI가 읽어 등록한 거래예요. 금액·날짜가 증빙과 같은지, 거래 목적을 확인해 주세요." : "직접 입력한 거래입니다. 증빙과 거래 목적을 확인해 주세요."),
-      flags: status === "확정" ? [] : atts.length ? initial?.flags?.filter((f) => f !== "자료 대기") : initial?.flags,
+      reason: initial?.reason ?? ((fromAi.current ? "사진에서 AI가 읽은 거래예요. 금액·날짜가 증빙과 같은지 확인해 주세요. " : "") +
+        (kind === "매출" || suggestion.category === category ? suggestion.reason : "자동 제안과 다르게 직접 분류한 거래예요. 판단 근거를 메모해 두세요.")),
+      rule: initial?.rule ?? (kind === "매출" || suggestion.category === category ? suggestion.rule : "직접 선택"),
+      flags: status === "확정" ? [] : atts.length ? initial?.flags?.filter((f) => f !== "자료 대기")
+        : initial ? initial.flags : suggestion.noProof ? ["자료 대기"] : undefined,
       attachments: atts,
     });
   };
@@ -164,9 +174,12 @@ export default function TxForm({ initial, initialAttachments, autoRead, submitLa
         </div>
         <div className="card">
           <label className="field-label" htmlFor="cat" style={{ marginTop: 0 }}>분류</label>
-          <select id="cat" className="field" value={category} onChange={(e) => { const c = e.target.value as Category; setCategory(c); recalc(amount, mode, c); }}>
+          <select id="cat" className="field" value={category} onChange={(e) => { const c = e.target.value as Category; catTouched.current = true; setCategory(c); recalc(amount, mode, c); }}>
             {(kind === "매입" ? BUY : SELL).map((c) => <option key={c}>{c}</option>)}
           </select>
+          {kind === "매입" && (partner || item) && (
+            <p className="hint"><b>자동 제안 · {suggestion.rule}</b> {suggestion.category !== category ? `(제안: ${suggestion.category}) ` : ""}{suggestion.reason}</p>
+          )}
           <span className="field-label">금액 입력 방식</span>
           <div className="seg" role="radiogroup" aria-label="금액 입력 방식">
             <button type="button" role="radio" aria-checked={mode === "total"} className={mode === "total" ? "on" : ""} onClick={() => { setMode("total"); recalc(amount, "total"); }}>합계(부가세 포함)</button>

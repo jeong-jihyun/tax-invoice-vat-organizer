@@ -1,4 +1,5 @@
 import type { AppData, Transaction } from "./types";
+import { applyRules } from "./rules";
 
 const now = Date.now();
 const t = (p: Omit<Transaction, "createdAt" | "updatedAt" | "memo"> & { memo?: string }): Transaction => ({
@@ -10,7 +11,7 @@ const t = (p: Omit<Transaction, "createdAt" | "updatedAt" | "memo"> & { memo?: s
 
 /** 가상 예시 데이터 — 실제 거래·세무 판단이 아님 */
 export function demoData(): AppData {
-  return {
+  const d: AppData = {
     version: 1,
     isDemo: true,
     business: { name: "가상상점(예시)", bizNo: "000-00-00000", taxType: "일반과세자", industry: "소매업" },
@@ -29,4 +30,6 @@ export function demoData(): AppData {
       t({ id: "d10", date: "2026-07-18", kind: "매입", docType: "기타", partner: "가상인테리어", item: "매장 수리", supply: 900000, vat: 90000, status: "검토 필요", category: "공제 후보", reason: "세금계산서 등 적격 증빙이 아직 없습니다. 증빙을 받아 주세요.", flags: ["자료 대기"] }),
     ],
   };
+  d.transactions = d.transactions.map((t) => applyRules(t, { vehicle: "미선택", memory: {} }));
+  return d;
 }

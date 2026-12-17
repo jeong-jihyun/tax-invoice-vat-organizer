@@ -29,6 +29,7 @@ export interface Transaction {
   flags?: ("중복 의심" | "자료 대기")[];
   attachments?: Attachment[];
   source?: string; // 불러온 파일 이름 등
+  rule?: string; // 적용된 자동 분류 규칙 이름
   createdAt: number;
   updatedAt: number;
 }
@@ -49,6 +50,8 @@ export interface ChecklistState {
   [key: string]: boolean;
 }
 
+import type { PartnerMemo, Vehicle } from "./rules";
+
 export interface AppData {
   version: 1;
   business: Business;
@@ -56,4 +59,6 @@ export interface AppData {
   transactions: Transaction[];
   checklist: ChecklistState;
   isDemo: boolean;
+  vehicle?: Vehicle;
+  partnerMemory?: Record<string, PartnerMemo>;
 }
