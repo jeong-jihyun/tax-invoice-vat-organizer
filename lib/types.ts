@@ -1,0 +1,50 @@
+export type Kind = "매출" | "매입";
+export type DocType = "전자세금계산서" | "종이세금계산서" | "카드" | "현금영수증" | "기타";
+/** 검토 상태: 사용자가 확인했는지 여부 */
+export type Status = "검토 필요" | "확정";
+/** 분류: 매입은 공제/불공제, 매출은 과세/영세율/면세 */
+export type Category = "공제 후보" | "불공제 후보" | "과세 매출" | "영세율 매출" | "면세";
+
+export interface Transaction {
+  id: string;
+  date: string; // YYYY-MM-DD
+  kind: Kind;
+  docType: DocType;
+  partner: string;
+  bizNo?: string;
+  item: string;
+  supply: number; // 공급가액
+  vat: number; // 세액
+  status: Status;
+  category: Category;
+  reason: string; // 검토 참고 사유(자동 제안 근거)
+  memo: string;
+  flags?: ("중복 의심" | "자료 대기")[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Business {
+  name: string;
+  bizNo: string;
+  taxType: "일반과세자" | "간이과세자";
+  industry: string;
+}
+
+export interface Period {
+  year: number;
+  half: 1 | 2; // 1기(1~6월) / 2기(7~12월)
+}
+
+export interface ChecklistState {
+  [key: string]: boolean;
+}
+
+export interface AppData {
+  version: 1;
+  business: Business;
+  period: Period;
+  transactions: Transaction[];
+  checklist: ChecklistState;
+  isDemo: boolean;
+}
