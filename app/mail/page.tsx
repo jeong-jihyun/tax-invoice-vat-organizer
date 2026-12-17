@@ -81,7 +81,11 @@ function MailInner() {
   const file = async () => new File([await buildXlsx(data, periodTx, summarize(periodTx))], xlsxName(data), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 
   /** 보낼 때마다 앱을 고르게 함 (휴대폰 '항상 이 앱' 설정과 상관없이) */
-  type Way = "share" | "gmail" | "default";
+  type Way = "share" | "outlook" | "gmail" | "default";
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const isAndroid = /Android/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isMobile = isAndroid || isIOS;
   const send = async (way: Way) => {
     if (!draft) return;
     setPicker(false);
@@ -98,6 +102,13 @@ function MailInner() {
       return;
     }
     if (withFile) { saveBlob(await file(), xlsxName(data)); toast("엑셀 파일을 내려받았어요. 메일에 첨부해 주세요."); }
+    if (way === "outlook") {
+      const q = `to=${t}&subject=${su}&body=${bd}`;
+      if (isAndroid) window.location.href = `intent://compose?${q}#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;end`; // Outlook 앱 직접 열기
+      else if (isIOS) window.location.href = `ms-outlook://compose?${q}`;
+      else window.open(`https://outlook.live.com/mail/0/deeplink/compose?${q}`, "_blank", "noopener"); // PC: Outlook 웹
+      return;
+    }
     const url = way === "gmail" ? `https://mail.google.com/mail/?view=cm&fs=1&to=${t}&su=${su}&body=${bd}`
       : `mailto:${t}?subject=${su}&body=${bd}`;
     if (way === "default") window.location.href = url;
@@ -105,7 +116,8 @@ function MailInner() {
   };
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const WAYS: { way: Way; title: string; desc: string; show: boolean }[] = [
-    { way: "share", title: "휴대폰에 있는 앱 고르기", desc: withFile ? "Gmail·네이버 메일·Outlook 등 설치된 앱에서 고르기 · 엑셀 첨부 포함 · 받는 사람은 붙여 넣기" : "Gmail·네이버 메일·Outlook 등 설치된 앱에서 고르기 · 받는 사람은 붙여 넣기", show: canShare },
+    { way: "outlook", title: isMobile ? "Outlook 앱" : "Outlook (웹)", desc: (isMobile ? "Outlook 앱에서 받는 사람·제목·본문이 채워진 채로 열림" : "outlook.live.com에서 받는 사람·제목·본문이 채워진 채로 열림 (로그인 필요)") + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
+    { way: "share", title: "휴대폰에 있는 다른 앱 고르기", desc: withFile ? "Gmail·네이버 메일·Outlook 등 설치된 앱에서 고르기 · 엑셀 첨부 포함 · 받는 사람은 붙여 넣기" : "Gmail·네이버 메일·Outlook 등 설치된 앱에서 고르기 · 받는 사람은 붙여 넣기", show: canShare },
     { way: "gmail", title: "Gmail", desc: "받는 사람·제목·본문이 채워진 채로 열림" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
     { way: "default", title: "기본 메일 앱", desc: "기기에 정해진 메일 앱으로 열기" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
   ];
