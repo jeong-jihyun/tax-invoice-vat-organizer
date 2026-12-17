@@ -1,12 +1,19 @@
 "use client";
-/** Gemini로 세금계산서·영수증 사진/PDF를 읽는다. API 키는 이 기기(localStorage)에만 저장하고 브라우저에서 Google로 직접 보낸다. */
+/** Gemini로 세금계산서·영수증 사진/PDF를 읽는다. 키는 이 기기(localStorage)에만 저장하고, 요청마다 앱 서버(/api/gemini)를 거쳐 Google로 보낸다(서버는 키를 저장하지 않음). */
 import { getFile } from "./files";
 import type { DocType } from "./types";
 
 const KEY = "vatdrawer:gemini";
 const CONSENT = "vatdrawer:gemini-consent";
 const MODEL_CACHE = "vatdrawer:gemini-model";
-const API = "https://generativelanguage.googleapis.com/v1beta";
+/** 앱 서버(/api/gemini)를 거쳐 Google에 보낸다 */
+function gfetch(path: string, key: string, body?: string) {
+  return fetch("/api/gemini", {
+    method: "POST",
+    headers: { "x-goog-api-key": key, "x-gemini-path": path, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ?? "",
+  }).catch(() => { throw new Error("인터넷 연결을 확인한 뒤 다시 시도해 주세요."); });
+}
 
 export const clearModel = () => { try { localStorage.removeItem(MODEL_CACHE); } catch { /* 무시 */ } };
 export const getKey = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
@@ -43,7 +50,7 @@ const PROMPT = `이 이미지는 한국의 부가세 증빙(세금계산서, 카
 
 /** 쓸 수 있는 flash 모델 목록(최신 순). 키마다 다를 수 있어 목록 API로 확인 */
 async function listModels(key: string): Promise<string[]> {
-  const r = await fetch(`${API}/models?pageSize=1000`, { headers: { "x-goog-api-key": key } });
+  const r = await gfetch("models?pageSize=1000", key);
   if (!r.ok) throw await apiError(r);
   const j = (await r.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
   const ver = (n: string) => parseFloat(n.match(/(\d+(\.\d+)?)/)?.[1] ?? "0");
@@ -90,9 +97,8 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
     contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data } }, { text: PROMPT }] }],
     ...(json ? { generationConfig: { responseMimeType: "application/json" } } : {}),
   });
-  const call = (model: string, json: boolean) => fetch(`${API}/models/${model}:generateContent`, {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: make(json),
-  });
+  if (data.length > 4_000_000) throw new Error("파일이 너무 커요. 3MB 이하 사진이나 PDF로 다시 시도해 주세요.");
+  const call = (model: string, json: boolean) => gfetch(`models/${model}:generateContent`, key, make(json));
 
   // 저장된 모델 → 기본 별칭 → 목록의 다른 flash 모델 순서로 시도
   let cached = ""; try { cached = localStorage.getItem(MODEL_CACHE) || ""; } catch { /* 무시 */ }
@@ -144,6 +150,6 @@ export async function readReceipt(attId: string): Promise<OcrResult> {
 
 /** 키가 맞는지 가볍게 확인 */
 export async function testKey(key: string) {
-  const r = await fetch(`${API}/models?pageSize=1`, { headers: { "x-goog-api-key": key.trim() } });
+  const r = await gfetch("models?pageSize=1", key.trim());
   if (!r.ok) throw await apiError(r);
 }
