@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Copy, Mail, Send, Share2, Sparkles } from "lucide-react";
+import { Copy, Mail, Send, Share2, Sparkles, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { CONSENT_TEXT, draftMail, getKey, giveConsent, hasConsent, type MailDraft, type MailKind } from "@/lib/ai";
 import { buildContext, templateDraft } from "@/lib/mailContext";
@@ -32,6 +32,7 @@ function MailInner() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const hasKey = getKey() !== "";
+  const [picker, setPicker] = useState(false);
 
   useEffect(() => { setTo(loadAddr(kind)); setDraft(null); setErr(""); }, [kind]);
   const buyTx = useMemo(() => periodTx.filter((t) => t.kind === "매입").sort((a, b) =>
@@ -52,26 +53,38 @@ function MailInner() {
   };
 
   const file = async () => new File([await buildXlsx(data, periodTx, summarize(periodTx))], xlsxName(data), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const canShareFiles = typeof navigator !== "undefined" && "canShare" in navigator;
 
-  const openMailApp = async () => {
+  /** 보낼 때마다 앱을 고르게 함 (휴대폰 '항상 이 앱' 설정과 상관없이) */
+  type Way = "share" | "gmail" | "outlook" | "default";
+  const send = async (way: Way) => {
     if (!draft) return;
+    setPicker(false);
     if (to) saveAddr(kind, to);
+    const su = encodeURIComponent(draft.subject), bd = encodeURIComponent(draft.body), t = encodeURIComponent(to);
+    if (way === "share") {
+      try {
+        const files = withFile ? [await file()] : [];
+        if (files.length && !navigator.canShare?.({ files })) { toast("이 기기에서는 첨부 공유가 안 돼요. 다른 방법을 골라 주세요."); setPicker(true); return; }
+        if (to) await navigator.clipboard?.writeText(to).catch(() => undefined);
+        await navigator.share({ ...(files.length ? { files } : {}), title: draft.subject, text: draft.body });
+        if (to) toast("받는 사람 주소를 복사해 두었어요. 메일 앱에서 붙여 넣어 주세요.");
+      } catch (e) { if ((e as Error).name !== "AbortError") toast("공유 창을 열지 못했어요. 다른 방법을 골라 주세요."); }
+      return;
+    }
     if (withFile) { saveBlob(await file(), xlsxName(data)); toast("엑셀 파일을 내려받았어요. 메일에 첨부해 주세요."); }
-    const url = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
-    window.location.href = url;
+    const url = way === "gmail" ? `https://mail.google.com/mail/?view=cm&fs=1&to=${t}&su=${su}&body=${bd}`
+      : way === "outlook" ? `https://outlook.live.com/mail/0/deeplink/compose?to=${t}&subject=${su}&body=${bd}`
+      : `mailto:${t}?subject=${su}&body=${bd}`;
+    if (way === "default") window.location.href = url;
+    else window.open(url, "_blank", "noopener");
   };
-  const shareWithFile = async () => {
-    if (!draft) return;
-    if (to) saveAddr(kind, to);
-    try {
-      const f = await file();
-      if (!navigator.canShare?.({ files: [f] })) { toast("이 기기에서는 첨부 공유가 안 돼요. '메일 앱 열기'를 써 주세요."); return; }
-      if (to) await navigator.clipboard?.writeText(to).catch(() => undefined);
-      await navigator.share({ files: [f], title: draft.subject, text: draft.body });
-      if (to) toast("받는 사람 주소를 복사해 두었어요. 메일 앱에서 붙여 넣어 주세요.");
-    } catch (e) { if ((e as Error).name !== "AbortError") toast("공유를 열지 못했어요. '메일 앱 열기'를 써 주세요."); }
-  };
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const WAYS: { way: Way; title: string; desc: string; show: boolean }[] = [
+    { way: "share", title: "휴대폰에 있는 앱 고르기", desc: withFile ? "Gmail·네이버 메일 등 설치된 앱 목록에서 고르기 · 엑셀 첨부 포함 · 받는 사람은 붙여 넣기" : "Gmail·네이버 메일 등 설치된 앱 목록에서 고르기 · 받는 사람은 붙여 넣기", show: canShare },
+    { way: "gmail", title: "Gmail", desc: "받는 사람·제목·본문이 채워진 채로 열림" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
+    { way: "outlook", title: "Outlook (아웃룩)", desc: "받는 사람·제목·본문이 채워진 채로 열림" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
+    { way: "default", title: "기본 메일 앱", desc: "기기에 정해진 메일 앱으로 열기" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
+  ];
 
   return (
     <>
@@ -114,8 +127,7 @@ function MailInner() {
               <input id="sj" className="field" value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
               <label className="field-label" htmlFor="bd">본문 <span className="sub" style={{ display: "inline" }}>([대괄호]는 직접 채워 주세요)</span></label>
               <textarea id="bd" className="field" style={{ minHeight: 320 }} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
-              <button className="btn" onClick={openMailApp}><Send size={17} /> 메일 앱 열기{withFile ? " (엑셀은 내려받아 첨부)" : ""}</button>
-              {withFile && canShareFiles && <button className="btn secondary" onClick={shareWithFile}><Share2 size={17} /> 엑셀 첨부해서 공유 (휴대폰)</button>}
+              <button className="btn" onClick={() => setPicker(true)}><Send size={17} /> 메일 보내기</button>
               <button className="btn secondary" onClick={async () => { await navigator.clipboard?.writeText(`${draft.subject}\n\n${draft.body}`); toast("제목과 본문을 복사했어요."); }}><Copy size={17} /> 제목·본문 복사</button>
               <div className="notice">보내기 전에 금액·날짜·받는 사람을 꼭 확인해 주세요. 메일은 내 메일 앱에서 직접 보내요.</div>
             </>
@@ -124,6 +136,23 @@ function MailInner() {
           )}
         </div>
       </div>
+      {picker && (
+        <div className="sheet-bg" role="presentation" onClick={() => setPicker(false)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="메일 보낼 앱 고르기" onClick={(e) => e.stopPropagation()}>
+            <div className="head-row" style={{ alignItems: "center" }}>
+              <b style={{ fontSize: 17, color: "var(--navy)" }}>어떤 앱으로 보낼까요?</b>
+              <button className="icon-btn" aria-label="닫기" onClick={() => setPicker(false)}><X size={18} /></button>
+            </div>
+            <p className="sub" style={{ margin: "4px 0 8px" }}>보낼 때마다 여기서 골라요.</p>
+            {WAYS.filter((w) => w.show).map((w) => (
+              <button key={w.way} className="way" onClick={() => send(w.way)}>
+                <span className="avatar">{w.way === "share" ? <Share2 size={18} /> : <Mail size={18} />}</span>
+                <span className="item-main"><b>{w.title}</b><small>{w.desc}</small></span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }
