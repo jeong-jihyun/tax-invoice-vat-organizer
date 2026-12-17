@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AppData, Transaction } from "./types";
 import { demoData } from "./demo";
 import { inPeriod } from "./format";
+import { markDuplicates, sameTx } from "./dedupe";
+import { deleteFile } from "./files";
 
 const KEY = "vatdrawer:v1";
 
@@ -12,12 +14,16 @@ interface Store {
   periodTx: Transaction[];
   update: (fn: (d: AppData) => AppData) => void;
   updateTx: (id: string, patch: Partial<Transaction>) => void;
-  addTx: (t: Omit<Transaction, "id" | "createdAt" | "updatedAt">) => string;
+  addTx: (t: NewTx) => string;
   deleteTx: (id: string) => void;
+  addMany: (txs: NewTx[]) => { added: number; skipped: number; flagged: number };
   resetDemo: () => void;
   toast: (msg: string) => void;
   toastMsg: string;
 }
+
+type NewTx = Omit<Transaction, "id" | "createdAt" | "updatedAt">;
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
 
 const Ctx = createContext<Store | null>(null);
 
@@ -63,13 +69,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })),
     []
   );
-  const addTx = useCallback((t: Omit<Transaction, "id" | "createdAt" | "updatedAt">) => {
-    const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const addTx = useCallback((t: NewTx) => {
+    const id = newId();
     const now = Date.now();
-    setData((d) => ({ ...d, transactions: [...d.transactions, { ...t, id, createdAt: now, updatedAt: now }] }));
+    setData((d) => ({ ...d, transactions: markDuplicates([...d.transactions, { ...t, id, createdAt: now, updatedAt: now }], new Set([id])) }));
     return id;
   }, []);
-  const deleteTx = useCallback((id: string) => setData((d) => ({ ...d, transactions: d.transactions.filter((t) => t.id !== id) })), []);
+  const addMany = useCallback((txs: NewTx[]) => {
+    const cur = dataRef.current.transactions;
+    const now = Date.now();
+    const fresh: Transaction[] = [];
+    let skipped = 0;
+    for (const t of txs) {
+      if (cur.some((o) => sameTx(t, o)) || fresh.some((o) => sameTx(t, o))) { skipped++; continue; }
+      fresh.push({ ...t, id: newId(), createdAt: now, updatedAt: now });
+    }
+    const merged = markDuplicates([...cur, ...fresh], new Set(fresh.map((f) => f.id)));
+    const flagged = merged.filter((t, i) => (t.flags?.includes("중복 의심") ?? false) && !((i < cur.length ? cur[i] : null)?.flags?.includes("중복 의심") ?? false)).length;
+    dataRef.current = { ...dataRef.current, transactions: merged };
+    setData((d) => ({ ...d, transactions: merged }));
+    return { added: fresh.length, skipped, flagged };
+  }, []);
+  const deleteTx = useCallback((id: string) => {
+    dataRef.current.transactions.find((t) => t.id === id)?.attachments?.forEach((a) => deleteFile(a.id));
+    setData((d) => ({ ...d, transactions: d.transactions.filter((t) => t.id !== id) }));
+  }, []);
   const resetDemo = useCallback(() => setData(demoData()), []);
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -83,7 +109,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ ready, data, periodTx, update, updateTx, addTx, deleteTx, resetDemo, toast, toastMsg }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ ready, data, periodTx, update, updateTx, addTx, addMany, deleteTx, resetDemo, toast, toastMsg }}>{children}</Ctx.Provider>
   );
 }
 

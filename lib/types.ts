@@ -5,6 +5,13 @@ export type Status = "검토 필요" | "확정";
 /** 분류: 매입은 공제/불공제, 매출은 과세/영세율/면세 */
 export type Category = "공제 후보" | "불공제 후보" | "과세 매출" | "영세율 매출" | "면세";
 
+export interface Attachment {
+  id: string; // IndexedDB 키
+  name: string;
+  type: string;
+  size: number;
+}
+
 export interface Transaction {
   id: string;
   date: string; // YYYY-MM-DD
@@ -20,6 +27,8 @@ export interface Transaction {
   reason: string; // 검토 참고 사유(자동 제안 근거)
   memo: string;
   flags?: ("중복 의심" | "자료 대기")[];
+  attachments?: Attachment[];
+  source?: string; // 불러온 파일 이름 등
   createdAt: number;
   updatedAt: number;
 }

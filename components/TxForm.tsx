@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
-import type { Category, DocType, Kind, Status, Transaction } from "@/lib/types";
+import type { Attachment, Category, DocType, Kind, Status, Transaction } from "@/lib/types";
+import { AttachButton, AttachmentList } from "./Attachments";
+import { deleteFile } from "@/lib/files";
 import { today, won } from "@/lib/format";
 
 export type TxInput = Omit<Transaction, "id" | "createdAt" | "updatedAt">;
@@ -20,7 +22,8 @@ function split(amount: number, mode: "total" | "supply", cat: Category) {
   return { supply, vat: amount - supply };
 }
 
-export default function TxForm({ initial, submitLabel, onSubmit }: { initial?: Transaction; submitLabel: string; onSubmit: (t: TxInput) => void }) {
+export default function TxForm({ initial, initialAttachments, submitLabel, onSubmit }: { initial?: Transaction; initialAttachments?: Attachment[]; submitLabel: string; onSubmit: (t: TxInput) => void }) {
+  const [atts, setAtts] = useState<Attachment[]>(initial?.attachments ?? initialAttachments ?? []);
   const [kind, setKind] = useState<Kind>(initial?.kind ?? "매입");
   const [date, setDate] = useState(initial?.date ?? today());
   const [docType, setDocType] = useState<DocType>(initial?.docType ?? "카드");
@@ -61,7 +64,8 @@ export default function TxForm({ initial, submitLabel, onSubmit }: { initial?: T
       bizNo: bizNo ? `${nb.slice(0, 3)}-${nb.slice(3, 5)}-${nb.slice(5)}` : undefined,
       supply, vat, category, status, memo: memo.trim(),
       reason: initial?.reason ?? "직접 입력한 거래입니다. 증빙과 거래 목적을 확인해 주세요.",
-      flags: status === "확정" ? [] : initial?.flags,
+      flags: status === "확정" ? [] : atts.length ? initial?.flags?.filter((f) => f !== "자료 대기") : initial?.flags,
+      attachments: atts,
     });
   };
 
@@ -95,6 +99,9 @@ export default function TxForm({ initial, submitLabel, onSubmit }: { initial?: T
           <input id="bz" className="field num" inputMode="numeric" placeholder="000-00-00000" value={bizNo} onChange={(e) => setBizNo(e.target.value)} />
           <label className="field-label" htmlFor="it">품목·내용</label>
           <input id="it" className="field" placeholder="예: 사무용품" value={item} onChange={(e) => setItem(e.target.value)} />
+          <span className="field-label">증빙 사진·PDF <span className="sub" style={{ display: "inline" }}>(선택, 이 기기에만 저장)</span></span>
+          <AttachmentList items={atts} onRemove={(a) => { setAtts((x) => x.filter((y) => y.id !== a.id)); if (!initial?.attachments?.some((y) => y.id === a.id)) deleteFile(a.id); }} />
+          <AttachButton onAdd={(a) => setAtts((x) => [...x, ...a])} />
         </div>
         <div className="card">
           <label className="field-label" htmlFor="cat" style={{ marginTop: 0 }}>분류</label>

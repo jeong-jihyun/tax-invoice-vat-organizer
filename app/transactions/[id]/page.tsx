@@ -7,6 +7,8 @@ import { useStore } from "@/lib/store";
 import type { Category, Status } from "@/lib/types";
 import { dot, total, won } from "@/lib/format";
 import { StatusPills } from "@/components/TxItem";
+import { AttachButton, AttachmentList } from "@/components/Attachments";
+import { deleteFile } from "@/lib/files";
 
 const BUY: Category[] = ["공제 후보", "불공제 후보"];
 const SELL: Category[] = ["과세 매출", "영세율 매출", "면세"];
@@ -53,6 +55,11 @@ export default function Detail() {
           <div className="btn-row">
             <Link href={`/transactions/${t.id}/edit`} className="btn secondary"><Pencil size={16} /> 내용 수정</Link>
             <button className="btn danger" onClick={() => { if (confirm(`${t.partner} 거래를 삭제할까요? 되돌릴 수 없습니다.`)) { deleteTx(t.id); toast("거래를 삭제했어요."); router.replace("/transactions"); } }}><Trash2 size={16} /> 삭제</button>
+          </div>
+          <div className="card">
+            <p className="sub">증빙 사진·PDF {t.attachments?.length ? `${t.attachments.length}개` : "없음"}</p>
+            <AttachmentList items={t.attachments ?? []} onRemove={(a) => { if (!confirm(`${a.name}을(를) 뺄까요?`)) return; deleteFile(a.id); updateTx(t.id, { attachments: (t.attachments ?? []).filter((x) => x.id !== a.id) }); }} />
+            <AttachButton onAdd={(a) => { updateTx(t.id, { attachments: [...(t.attachments ?? []), ...a], flags: t.flags?.filter((f) => f !== "자료 대기") }); toast("증빙을 붙였어요."); }} />
           </div>
           <div className="card">
             <p className="sub">자동 제안 근거</p>
