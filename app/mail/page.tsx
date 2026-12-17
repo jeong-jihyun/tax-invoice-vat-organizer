@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Copy, Mail, Send, Share2, Sparkles, X } from "lucide-react";
+import { Copy, History, Mail, Send, Share2, Sparkles, Trash2, X } from "lucide-react";
+import type { MailRecord } from "@/lib/types";
 import { useStore } from "@/lib/store";
 import { CONSENT_TEXT, draftMail, getKey, giveConsent, hasConsent, type MailDraft, type MailKind } from "@/lib/ai";
 import { buildContext, templateDraft } from "@/lib/mailContext";
@@ -21,7 +22,9 @@ const saveAddr = (k: MailKind, v: string) => { try { const o = JSON.parse(localS
 
 function MailInner() {
   const q = useSearchParams();
-  const { data, periodTx, toast } = useStore();
+  const { data, periodTx, toast, update } = useStore();
+  const history = data.mailHistory ?? [];
+  const [curId, setCurId] = useState("");
   const [kind, setKind] = useState<MailKind>(q.get("kind") === "vendor" ? "거래처 증빙 요청" : q.get("kind") === "free" ? "자유 작성" : "세무사 자료 전달");
   const [txId, setTxId] = useState(q.get("tx") || "");
   const [to, setTo] = useState("");
@@ -34,7 +37,30 @@ function MailInner() {
   const hasKey = getKey() !== "";
   const [picker, setPicker] = useState(false);
 
-  useEffect(() => { setTo(loadAddr(kind)); setDraft(null); setErr(""); }, [kind]);
+  const skipReset = useRef(false);
+  useEffect(() => {
+    if (skipReset.current) { skipReset.current = false; return; }
+    setTo(loadAddr(kind)); setDraft(null); setErr(""); setCurId("");
+  }, [kind]);
+
+  /** 새 초안을 이력 맨 위에 저장 (최근 50개) */
+  const record = (d: MailDraft, byAi: boolean) => {
+    const rec: MailRecord = { id: crypto.randomUUID(), at: Date.now(), kind, to, situation, txId: txId || undefined, attach, subject: d.subject, body: d.body, byAi };
+    update((x) => ({ ...x, mailHistory: [rec, ...(x.mailHistory ?? [])].slice(0, 50) }));
+    setCurId(rec.id);
+  };
+  /** 초안을 고치면 지금 이력 항목에도 반영 */
+  const editDraft = (d: MailDraft) => {
+    setDraft(d);
+    if (curId) update((x) => ({ ...x, mailHistory: (x.mailHistory ?? []).map((r) => (r.id === curId ? { ...r, subject: d.subject, body: d.body, to } : r)) }));
+  };
+  const loadRecord = (r: MailRecord) => {
+    if (r.kind !== kind) skipReset.current = true;
+    setKind(r.kind); setTo(r.to); setSituation(r.situation); setTxId(r.txId ?? ""); setAttach(r.attach);
+    setDraft({ subject: r.subject, body: r.body }); setCurId(r.id); setErr("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    toast("이전에 쓴 메일을 불러왔어요.");
+  };
   const buyTx = useMemo(() => periodTx.filter((t) => t.kind === "매입").sort((a, b) =>
     Number(!!b.flags?.includes("자료 대기") || b.docType === "기타") - Number(!!a.flags?.includes("자료 대기") || a.docType === "기타")), [periodTx]);
   const tx = data.transactions.find((t) => t.id === txId);
@@ -44,10 +70,10 @@ function MailInner() {
   const write = async () => {
     if (kind === "거래처 증빙 요청" && !tx) return setErr("증빙을 요청할 거래를 골라 주세요.");
     setErr(""); setMsg("");
-    if (!hasKey) { setDraft(templateDraft(kind, situation, data, periodTx, tx, withFile)); return; }
+    if (!hasKey) { const d = templateDraft(kind, situation, data, periodTx, tx, withFile); setDraft(d); record(d, false); return; }
     if (!hasConsent()) { if (!confirm(CONSENT_TEXT.replace("사진(또는 PDF)이", "적은 내용과 진행 상황 요약이"))) return; giveConsent(); }
     setBusy(true);
-    try { setDraft(await draftMail(kind, situation, buildContext(kind, data, periodTx, tx, withFile), setMsg)); }
+    try { const d = await draftMail(kind, situation, buildContext(kind, data, periodTx, tx, withFile), setMsg); setDraft(d); record(d, true); }
     catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); setMsg(""); }
   };
@@ -124,9 +150,9 @@ function MailInner() {
           {draft ? (
             <>
               <label className="field-label" htmlFor="sj" style={{ marginTop: 0 }}>제목</label>
-              <input id="sj" className="field" value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
+              <input id="sj" className="field" value={draft.subject} onChange={(e) => editDraft({ ...draft, subject: e.target.value })} />
               <label className="field-label" htmlFor="bd">본문 <span className="sub" style={{ display: "inline" }}>([대괄호]는 직접 채워 주세요)</span></label>
-              <textarea id="bd" className="field" style={{ minHeight: 320 }} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+              <textarea id="bd" className="field" style={{ minHeight: 320 }} value={draft.body} onChange={(e) => editDraft({ ...draft, body: e.target.value })} />
               <button className="btn" onClick={() => setPicker(true)}><Send size={17} /> 메일 보내기</button>
               <button className="btn secondary" onClick={async () => { await navigator.clipboard?.writeText(`${draft.subject}\n\n${draft.body}`); toast("제목과 본문을 복사했어요."); }}><Copy size={17} /> 제목·본문 복사</button>
               <div className="notice">보내기 전에 금액·날짜·받는 사람을 꼭 확인해 주세요. 메일은 내 메일 앱에서 직접 보내요.</div>
@@ -135,6 +161,25 @@ function MailInner() {
             <div className="empty"><Mail size={28} /><p style={{ margin: "10px 0 0" }}>왼쪽에 상황을 적고 &lsquo;메일 쓰기&rsquo;를 누르면<br />여기에 초안이 나와요. 보내기 전에 고칠 수 있어요.</p></div>
           )}
         </div>
+      </div>
+
+      <div className="section-head">
+        <h2><History size={17} style={{ verticalAlign: -3 }} /> 작성 이력 <span className="sub" style={{ display: "inline" }}>{history.length}개</span></h2>
+        {history.length > 0 && <button className="text-btn" onClick={() => { if (confirm("작성 이력을 모두 지울까요?")) { update((x) => ({ ...x, mailHistory: [] })); setCurId(""); } }}>모두 지우기</button>}
+      </div>
+      <p className="sub" style={{ marginTop: 2 }}>메일을 쓰거나 다시 쓸 때마다 저장돼요. 고친 내용도 함께 저장되고, 이 기기에만 남아요.</p>
+      <div className="card flush">
+        {history.length ? history.map((r) => (
+          <div className={"item hist" + (r.id === curId ? " on" : "")} key={r.id}>
+            <span className="avatar">{r.byAi ? <Sparkles size={17} /> : <Mail size={17} />}</span>
+            <span className="item-main">
+              <b className="ellipsis">{r.subject}</b>
+              <small className="ellipsis">{new Date(r.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · {r.kind}{r.to ? ` · ${r.to}` : ""}{r.id === curId ? " · 지금 보는 중" : ""}</small>
+            </span>
+            <button className="btn-sm" onClick={() => loadRecord(r)}>불러오기</button>
+            <button className="icon-btn" aria-label="이 이력 지우기" onClick={() => { update((x) => ({ ...x, mailHistory: (x.mailHistory ?? []).filter((y) => y.id !== r.id) })); if (r.id === curId) setCurId(""); }}><Trash2 size={16} /></button>
+          </div>
+        )) : <div className="empty">아직 쓴 메일이 없어요.</div>}
       </div>
       {picker && (
         <div className="sheet-bg" role="presentation" onClick={() => setPicker(false)}>

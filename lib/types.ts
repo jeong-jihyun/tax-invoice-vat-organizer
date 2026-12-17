@@ -61,4 +61,19 @@ export interface AppData {
   isDemo: boolean;
   vehicle?: Vehicle;
   partnerMemory?: Record<string, PartnerMemo>;
+  mailHistory?: MailRecord[];
+}
+
+/** AI 메일 작성 이력 (최근 50개, 기기 저장) */
+export interface MailRecord {
+  id: string;
+  at: number;
+  kind: "세무사 자료 전달" | "거래처 증빙 요청" | "자유 작성";
+  to: string;
+  situation: string;
+  txId?: string;
+  attach: boolean;
+  subject: string;
+  body: string;
+  byAi: boolean;
 }

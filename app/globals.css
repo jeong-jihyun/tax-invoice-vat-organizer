@@ -255,3 +255,6 @@ a.check { color: inherit; }
 .way:last-child { border-bottom: 0; }
 .way small { white-space: normal; line-height: 1.45; }
 @media (min-width: 720px) { .sheet-bg { align-items: center; } .sheet { border-radius: 22px; } }
+.item.hist { gap: 10px; }
+.item.hist.on .item-main b { color: var(--green); }
+.item.hist .btn-sm { min-height: 38px; padding: 0 12px; }
