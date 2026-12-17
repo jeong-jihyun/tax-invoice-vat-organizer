@@ -81,11 +81,17 @@ function MailInner() {
   const file = async () => new File([await buildXlsx(data, periodTx, summarize(periodTx))], xlsxName(data), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 
   /** 보낼 때마다 앱을 고르게 함 (휴대폰 '항상 이 앱' 설정과 상관없이) */
-  type Way = "share" | "outlook" | "gmail" | "default";
+  type Way = "share" | "outlook" | "gmail" | "naver" | "default" | "outlookWeb" | "gmailWeb";
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const isAndroid = /Android/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua);
   const isMobile = isAndroid || isIOS;
+  const APPS: Record<string, { name: string; pkg: string; ios?: (q: { to: string; su: string; bd: string }) => string }> = {
+    outlook: { name: "Outlook", pkg: "com.microsoft.office.outlook", ios: (q) => `ms-outlook://compose?to=${q.to}&subject=${q.su}&body=${q.bd}` },
+    gmail: { name: "Gmail", pkg: "com.google.android.gm", ios: (q) => `googlegmail://co?to=${q.to}&subject=${q.su}&body=${q.bd}` },
+    naver: { name: "네이버 메일", pkg: "com.nhn.android.mail" },
+  };
+
   const send = async (way: Way) => {
     if (!draft) return;
     setPicker(false);
@@ -98,28 +104,52 @@ function MailInner() {
         if (to) await navigator.clipboard?.writeText(to).catch(() => undefined);
         await navigator.share({ ...(files.length ? { files } : {}), title: draft.subject, text: draft.body });
         if (to) toast("받는 사람 주소를 복사해 두었어요. 메일 앱에서 붙여 넣어 주세요.");
-      } catch (e) { if ((e as Error).name !== "AbortError") toast("공유 창을 열지 못했어요. 다른 방법을 골라 주세요."); }
+      } catch (e) { if ((e as Error).name !== "AbortError") { toast("공유 창을 열지 못했어요. 다른 방법을 골라 주세요."); setPicker(true); } }
       return;
     }
     if (withFile) { saveBlob(await file(), xlsxName(data)); toast("엑셀 파일을 내려받았어요. 메일에 첨부해 주세요."); }
-    if (way === "outlook") {
-      const q = `to=${t}&subject=${su}&body=${bd}`;
-      if (isAndroid) window.location.href = `intent://compose?${q}#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;end`; // Outlook 앱 직접 열기
-      else if (isIOS) window.location.href = `ms-outlook://compose?${q}`;
-      else window.open(`https://outlook.live.com/mail/0/deeplink/compose?${q}`, "_blank", "noopener"); // PC: Outlook 웹
+    const mailto = `mailto:${t}?subject=${su}&body=${bd}`;
+    if (way === "outlookWeb") { window.open(`https://outlook.live.com/mail/0/deeplink/compose?to=${t}&subject=${su}&body=${bd}`, "_blank", "noopener"); return; }
+    if (way === "gmailWeb") { window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${t}&su=${su}&body=${bd}`, "_blank", "noopener"); return; }
+    if (way === "default") { window.location.href = mailto; return; }
+    const app = APPS[way];
+    if (isAndroid) {
+      // 그 앱을 콕 집어 '메일 쓰기'로 열기. 앱이 없으면 이 화면으로 돌아와 안내
+      const back = encodeURIComponent(`${location.origin}/mail?noapp=${way}`);
+      window.location.href = `intent:${t}?subject=${su}&body=${bd}#Intent;scheme=mailto;action=android.intent.action.SENDTO;package=${app.pkg};S.browser_fallback_url=${back};end`;
       return;
     }
-    const url = way === "gmail" ? `https://mail.google.com/mail/?view=cm&fs=1&to=${t}&su=${su}&body=${bd}`
-      : `mailto:${t}?subject=${su}&body=${bd}`;
-    if (way === "default") window.location.href = url;
-    else window.open(url, "_blank", "noopener");
+    if (isIOS && app.ios) {
+      const left = Date.now();
+      window.location.href = app.ios({ to: t, su, bd });
+      setTimeout(() => { if (document.visibilityState === "visible" && Date.now() - left < 2500) { toast(`${app.name} 앱이 없거나 열리지 않았어요. 다른 방법을 골라 주세요.`); setPicker(true); } }, 1800);
+      return;
+    }
+    window.location.href = mailto;
   };
+
+  // 휴대폰에 그 앱이 없어서 돌아온 경우: 마지막 초안을 다시 띄우고 안내
+  const noApp = q.get("noapp");
+  useEffect(() => {
+    if (!noApp) return;
+    const last = (data.mailHistory ?? [])[0];
+    if (last) { if (last.kind !== kind) skipReset.current = true; setKind(last.kind); setTo(last.to); setSituation(last.situation); setTxId(last.txId ?? ""); setAttach(last.attach); setDraft({ subject: last.subject, body: last.body }); setCurId(last.id); setPicker(true); }
+    toast(`${APPS[noApp]?.name ?? "그"} 앱이 설치되어 있지 않아요. 다른 방법을 골라 주세요.`);
+    window.history.replaceState(null, "", "/mail");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const WAYS: { way: Way; title: string; desc: string; show: boolean }[] = [
-    { way: "outlook", title: isMobile ? "Outlook 앱" : "Outlook (웹)", desc: (isMobile ? "Outlook 앱에서 받는 사람·제목·본문이 채워진 채로 열림" : "outlook.live.com에서 받는 사람·제목·본문이 채워진 채로 열림 (로그인 필요)") + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
-    { way: "share", title: "휴대폰에 있는 다른 앱 고르기", desc: withFile ? "Gmail·네이버 메일·Outlook 등 설치된 앱에서 고르기 · 엑셀 첨부 포함 · 받는 사람은 붙여 넣기" : "Gmail·네이버 메일·Outlook 등 설치된 앱에서 고르기 · 받는 사람은 붙여 넣기", show: canShare },
-    { way: "gmail", title: "Gmail", desc: "받는 사람·제목·본문이 채워진 채로 열림" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
-    { way: "default", title: "기본 메일 앱", desc: "기기에 정해진 메일 앱으로 열기" + (withFile ? " · 엑셀은 내려받아 첨부" : ""), show: true },
+  const att = withFile ? " · 엑셀은 내려받아 첨부" : "";
+  const WAYS: { way: Way; title: string; desc: string; show: boolean }[] = isMobile ? [
+    { way: "outlook", title: "Outlook 앱", desc: "받는 사람·제목·본문이 채워진 채로 열림" + att, show: true },
+    { way: "gmail", title: "Gmail 앱", desc: "받는 사람·제목·본문이 채워진 채로 열림" + att, show: true },
+    { way: "naver", title: "네이버 메일 앱", desc: "받는 사람·제목·본문이 채워진 채로 열림" + att, show: isAndroid },
+    { way: "default", title: "다른 메일 앱", desc: "휴대폰의 메일 앱 목록에서 고르기" + att, show: true },
+    { way: "share", title: "엑셀 첨부해서 공유", desc: "메일 앱으로 공유하면 엑셀이 첨부됨 · 받는 사람은 붙여 넣기", show: canShare && withFile },
+  ] : [
+    { way: "outlookWeb", title: "Outlook (웹)", desc: "outlook.live.com에서 받는 사람·제목·본문이 채워진 채로 열림 (로그인 필요)" + att, show: true },
+    { way: "gmailWeb", title: "Gmail (웹)", desc: "받는 사람·제목·본문이 채워진 채로 열림" + att, show: true },
+    { way: "default", title: "PC 메일 프로그램", desc: "PC에 정해진 메일 프로그램(Outlook 프로그램 등)으로 열기" + att, show: true },
   ];
 
   return (
