@@ -1,5 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useStore } from "@/lib/store";
+import { CONSENT_TEXT, getKey, giveConsent, hasConsent, readReceipt, type OcrResult } from "@/lib/ai";
 import type { Attachment, Category, DocType, Kind, Status, Transaction } from "@/lib/types";
 import { AttachButton, AttachmentList } from "./Attachments";
 import { deleteFile } from "@/lib/files";
@@ -22,7 +26,8 @@ function split(amount: number, mode: "total" | "supply", cat: Category) {
   return { supply, vat: amount - supply };
 }
 
-export default function TxForm({ initial, initialAttachments, submitLabel, onSubmit }: { initial?: Transaction; initialAttachments?: Attachment[]; submitLabel: string; onSubmit: (t: TxInput) => void }) {
+export default function TxForm({ initial, initialAttachments, autoRead, submitLabel, onSubmit }: { initial?: Transaction; initialAttachments?: Attachment[]; autoRead?: boolean; submitLabel: string; onSubmit: (t: TxInput) => void }) {
+  const { data, toast } = useStore();
   const [atts, setAtts] = useState<Attachment[]>(initial?.attachments ?? initialAttachments ?? []);
   const [kind, setKind] = useState<Kind>(initial?.kind ?? "매입");
   const [date, setDate] = useState(initial?.date ?? today());
@@ -44,26 +49,66 @@ export default function TxForm({ initial, initialAttachments, submitLabel, onSub
     setSupply(r.supply);
     setVat(r.vat);
   };
+  const [ocr, setOcr] = useState<OcrResult | null>(null);
+  const [reading, setReading] = useState(false);
+  const fromAi = useRef(false);
+  const partyFor = (k: Kind, r: OcrResult) => (k === "매입" ? r.supplier : r.buyer);
   const changeKind = (k: Kind) => {
     setKind(k);
     const c = k === "매입" ? "공제 후보" : "과세 매출";
     setCategory(c);
-    recalc(amount, mode, c);
+    if (ocr) {
+      const p = partyFor(k, ocr);
+      if (p.name) setPartner(p.name);
+      setBizNo(p.bizNo ?? "");
+    } else recalc(amount, mode, c);
   };
+
+  const readPhoto = async () => {
+    const target = atts.find((a) => a.type.startsWith("image/") || a.type.includes("pdf"));
+    if (!target) return toast("읽을 사진이나 PDF를 먼저 붙여 주세요.");
+    if (!getKey()) return toast("설정에서 Gemini 키를 먼저 넣어 주세요.");
+    if (!hasConsent()) { if (!confirm(CONSENT_TEXT)) return; giveConsent(); }
+    setReading(true); setErr("");
+    try {
+      const r = await readReceipt(target.id);
+      const mine = data.business.bizNo.replace(/\D/g, "");
+      const k: Kind = mine && r.supplier.bizNo === mine ? "매출" : mine && r.buyer.bizNo === mine ? "매입" : kind;
+      const p = partyFor(k, r);
+      setOcr(r); setKind(k); fromAi.current = true;
+      setCategory(k === "매입" ? "공제 후보" : "과세 매출");
+      if (r.date) setDate(r.date);
+      setDocType(r.docType);
+      if (p.name) setPartner(p.name);
+      setBizNo(p.bizNo ?? "");
+      if (r.item) setItem(r.item);
+      if (r.supply != null) {
+        const v = r.vat ?? 0;
+        setMode("supply"); setAmount(r.supply); setSupply(r.supply); setVat(v);
+      }
+      toast("사진에서 읽었어요. 값이 증빙과 같은지 확인해 주세요.");
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally { setReading(false); }
+  };
+  const started = useRef(false);
+  useEffect(() => {
+    if (autoRead && !started.current && atts.length && getKey() && hasConsent()) { started.current = true; readPhoto(); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setErr("거래일을 입력해 주세요.");
     if (!partner.trim()) return setErr("거래처를 입력해 주세요.");
     if (supply <= 0) return setErr("금액을 입력해 주세요.");
-    if (bizNo && toNum(bizNo).toString().length !== 10) return setErr("사업자등록번호는 숫자 10자리입니다.");
+    if (bizNo && bizNo.replace(/\D/g, "").length !== 10) return setErr("사업자등록번호는 숫자 10자리입니다.");
     setErr("");
-    const nb = toNum(bizNo).toString();
+    const nb = bizNo.replace(/\D/g, "");
     onSubmit({
       kind, date, docType, partner: partner.trim(), item: item.trim() || "-",
       bizNo: bizNo ? `${nb.slice(0, 3)}-${nb.slice(3, 5)}-${nb.slice(5)}` : undefined,
       supply, vat, category, status, memo: memo.trim(),
-      reason: initial?.reason ?? "직접 입력한 거래입니다. 증빙과 거래 목적을 확인해 주세요.",
+      reason: initial?.reason ?? (fromAi.current ? "사진에서 AI가 읽어 등록한 거래예요. 금액·날짜가 증빙과 같은지, 거래 목적을 확인해 주세요." : "직접 입력한 거래입니다. 증빙과 거래 목적을 확인해 주세요."),
       flags: status === "확정" ? [] : atts.length ? initial?.flags?.filter((f) => f !== "자료 대기") : initial?.flags,
       attachments: atts,
     });
@@ -102,6 +147,16 @@ export default function TxForm({ initial, initialAttachments, submitLabel, onSub
           <span className="field-label">증빙 사진·PDF <span className="sub" style={{ display: "inline" }}>(선택, 이 기기에만 저장)</span></span>
           <AttachmentList items={atts} onRemove={(a) => { setAtts((x) => x.filter((y) => y.id !== a.id)); if (!initial?.attachments?.some((y) => y.id === a.id)) deleteFile(a.id); }} />
           <AttachButton onAdd={(a) => setAtts((x) => [...x, ...a])} />
+          {atts.length > 0 && (getKey()
+            ? <button type="button" className="btn green" disabled={reading} onClick={readPhoto}><Sparkles size={17} /> {reading ? "사진 읽는 중…" : "사진에서 내용 자동으로 채우기"}</button>
+            : <p className="sub" style={{ marginTop: 10 }}>사진 속 날짜·금액을 자동으로 채우려면 <Link href="/settings#ai" className="link-btn" style={{ minHeight: 0 }}>설정에서 Gemini 키</Link>를 넣어 주세요.</p>)}
+          {ocr && (
+            <div className="notice">
+              AI가 읽은 값으로 채웠어요. 저장 전에 증빙과 꼭 대조해 주세요.<br />
+              공급자: {ocr.supplier.name ?? "?"} · 공급받는자: {ocr.buyer.name ?? "?"} · 합계 {ocr.total != null ? won(ocr.total) : "?"}
+              {ocr.total != null && ocr.supply != null && ocr.vat != null && ocr.total !== ocr.supply + ocr.vat && <><br /><b style={{ color: "var(--red)" }}>합계와 공급가액+세액이 달라요. 금액을 확인해 주세요.</b></>}
+            </div>
+          )}
         </div>
         <div className="card">
           <label className="field-label" htmlFor="cat" style={{ marginTop: 0 }}>분류</label>

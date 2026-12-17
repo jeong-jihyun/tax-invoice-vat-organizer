@@ -1,6 +1,7 @@
 "use client";
 import { useStore } from "@/lib/store";
 import type { Business } from "@/lib/types";
+import AiKeyCard from "@/components/AiKeyCard";
 
 export default function SettingsPage() {
   const { data, update, resetDemo, toast } = useStore();
@@ -27,7 +28,7 @@ export default function SettingsPage() {
           <label className="field-label" htmlFor="bn">상호</label>
           <input id="bn" className="field" value={b.name} onChange={(e) => setB({ name: e.target.value })} />
           <label className="field-label" htmlFor="bno">사업자등록번호</label>
-          <input id="bno" className="field num" inputMode="numeric" value={b.bizNo} onChange={(e) => setB({ bizNo: e.target.value })} />
+          <input id="bno" className="field num" inputMode="numeric" placeholder="000-00-00000" value={b.bizNo} onChange={(e) => setB({ bizNo: e.target.value })} />
           <div className="split">
             <div>
               <label className="field-label" htmlFor="tt">과세 유형</label>
@@ -48,7 +49,8 @@ export default function SettingsPage() {
             <div className="kv"><span>백업·복원</span><b>6단계에서 추가</b></div>
             <button className="btn danger" onClick={() => { if (confirm("모든 자료를 지우고 가상 예시로 되돌릴까요?")) { resetDemo(); toast("가상 예시로 되돌렸어요."); } }}>가상 예시로 초기화</button>
           </div>
-          <div className="notice">세무사 전달용 파일(엑셀/PDF) 만들기는 5단계에서 추가됩니다. 브라우저 기록을 지우면 자료도 지워지니, 6단계 백업 기능이 생기면 꼭 백업해 주세요.</div>
+          <AiKeyCard />
+          <div className="notice">사업자등록번호를 정확히 넣어 두면, 사진 읽기 때 내가 공급자인지(매출) 공급받는 자인지(매입) 자동으로 구분해요. 세무사 전달용 파일(엑셀/PDF) 만들기는 5단계에서 추가됩니다. 브라우저 기록을 지우면 자료도 지워지니, 6단계 백업 기능이 생기면 꼭 백업해 주세요.</div>
         </div>
       </div>
     </>

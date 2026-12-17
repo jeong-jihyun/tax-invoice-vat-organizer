@@ -9,6 +9,7 @@ import { autoMap, convert, FIELD_LABEL, findHeader, readTable, sampleCsv, type F
 import { dot, inPeriod, periodLabel, won } from "@/lib/format";
 import { AttachButton, AttachmentList } from "@/components/Attachments";
 import { deleteFile } from "@/lib/files";
+import { CONSENT_TEXT, getKey, giveConsent, hasConsent } from "@/lib/ai";
 
 const SOURCES: { label: string; kind: Kind; docType: DocType }[] = [
   { label: "홈택스 매입 전자세금계산서", kind: "매입", docType: "전자세금계산서" },
@@ -163,9 +164,11 @@ function PhotoAttach() {
       <div className="card">
         <p className="steps-title"><i>2</i>어디에 붙일까요?</p>
         <button className="btn green" disabled={!atts.length} onClick={() => {
+          if (getKey() && !hasConsent()) { if (!confirm(CONSENT_TEXT)) return; giveConsent(); }
           sessionStorage.setItem("vatdrawer:pendingAtt", JSON.stringify(atts));
           router.push("/transactions/new");
-        }}>새 거래로 입력하기</button>
+        }}>{getKey() ? "사진 읽어서 새 거래로 등록" : "새 거래로 입력하기"}</button>
+        {!getKey() && <p className="sub" style={{ marginTop: 8 }}>사진 속 날짜·금액을 자동으로 읽으려면 <Link href="/settings#ai" className="link-btn" style={{ minHeight: 0 }}>설정에서 Gemini 키</Link>를 넣어 주세요.</p>}
         <label className="field-label" htmlFor="tg">또는 이미 있는 거래에 붙이기</label>
         <select id="tg" className="field" value={target} onChange={(e) => setTarget(e.target.value)}>
           <option value="">거래 선택</option>
@@ -178,7 +181,7 @@ function PhotoAttach() {
           toast(`${t.partner} 거래에 ${atts.length}개를 붙였어요.`);
           setAtts([]); setTarget("");
         }}>선택한 거래에 붙이기</button>
-        <div className="notice">사진 속 날짜·금액을 자동으로 읽는 기능은 5단계에서 추가됩니다. 사진은 서버로 보내지 않고 이 기기에만 저장돼요.</div>
+        <div className="notice">사진은 이 기기에 저장돼요. 자동 읽기를 쓸 때만 해당 사진이 Google Gemini로 보내집니다. 사진이 여러 장이면 첫 번째 사진을 읽어요.</div>
       </div>
     </div>
   );
