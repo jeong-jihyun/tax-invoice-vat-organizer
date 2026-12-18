@@ -2,6 +2,7 @@
 import { useStore } from "@/lib/store";
 import type { Business } from "@/lib/types";
 import AiKeyCard from "@/components/AiKeyCard";
+import BackupCard from "@/components/BackupCard";
 import type { Vehicle } from "@/lib/rules";
 import { X } from "lucide-react";
 
@@ -53,10 +54,10 @@ export default function SettingsPage() {
           </div>
         </div>
         <div>
+          <BackupCard />
           <div className="card">
             <div className="kv"><span>저장 위치</span><b>이 기기(브라우저)</b></div>
             <div className="kv"><span>등록 거래</span><b className="num">{data.transactions.length}건</b></div>
-            <div className="kv"><span>백업·복원</span><b>6단계에서 추가</b></div>
             <button className="btn danger" onClick={() => { if (confirm("모든 자료를 지우고 가상 예시로 되돌릴까요?")) { resetDemo(); toast("가상 예시로 되돌렸어요."); } }}>가상 예시로 초기화</button>
           </div>
           <div className="card">
@@ -71,7 +72,7 @@ export default function SettingsPage() {
             )) : <div className="empty">아직 기억한 거래처가 없어요.</div>}
           </div>
           <AiKeyCard />
-          <div className="notice">사업자등록번호를 정확히 넣어 두면, 사진 읽기 때 내가 공급자인지(매출) 공급받는 자인지(매입) 자동으로 구분해요. 세무사 전달용 파일(엑셀/PDF) 만들기는 5단계에서 추가됩니다. 브라우저 기록을 지우면 자료도 지워지니, 6단계 백업 기능이 생기면 꼭 백업해 주세요.</div>
+          <div className="notice">사업자등록번호를 정확히 넣어 두면, 사진 읽기 때 내가 공급자인지(매출) 공급받는 자인지(매입) 자동으로 구분해요. 세무사 전달용 엑셀·PDF는 &lsquo;신고 준비&rsquo; 화면에서 만들 수 있어요.</div>
         </div>
       </div>
     </>

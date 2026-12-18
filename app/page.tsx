@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Plus, ListOrdered, ClipboardCheck, ArrowRight, Mail } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { demoData } from "@/lib/demo";
+import { lastBackup } from "@/lib/backup";
+import { useEffect, useState } from "react";
 import { periodLabel } from "@/lib/format";
 import TxItem from "@/components/TxItem";
 import DemoBar from "@/components/DemoBar";
@@ -12,11 +14,22 @@ export default function Home() {
   const pending = periodTx.filter((t) => t.status === "검토 필요");
   const dup = periodTx.filter((t) => t.flags?.includes("중복 의심")).length;
   const wait = periodTx.filter((t) => t.flags?.includes("자료 대기")).length;
+  const [needBackup, setNeedBackup] = useState(false);
+  useEffect(() => {
+    const l = lastBackup();
+    setNeedBackup(!data.isDemo && data.transactions.length > 0 && (!l || Date.now() - l > 14 * 86400000));
+  }, [data.isDemo, data.transactions.length]);
   const rate = periodTx.length ? Math.round(((periodTx.length - pending.length) / periodTx.length) * 100) : 0;
 
   return (
     <>
       <DemoBar />
+      {needBackup && (
+        <div className="demo-bar" role="note" style={{ background: "#eff5f8", color: "#35556a" }}>
+          <span>자료가 이 기기에만 있어요. 2주에 한 번은 백업해 두세요.</span>
+          <Link href="/settings#backup" className="btn-sm" style={{ minHeight: 34, background: "#fff", color: "var(--navy)" }}>백업하기</Link>
+        </div>
+      )}
       <p className="eyebrow">VAT DRAWER · {periodLabel(data.period)}</p>
       <h1>증빙 정리, 한눈에.</h1>
       <p className="sub">신고 전에 확인할 항목부터 차근차근 정리해요.</p>

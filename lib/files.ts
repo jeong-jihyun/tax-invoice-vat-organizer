@@ -58,3 +58,8 @@ export async function openFile(id: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return true;
 }
+
+/** 백업 복원용: 파일을 정해진 키로 저장 */
+export const putFileWithId = (id: string, blob: Blob) => tx("readwrite", (s) => s.put(blob, id));
+/** 백업 복원용: 첨부 저장소 비우기 */
+export const clearFiles = () => tx("readwrite", (s) => s.clear());
